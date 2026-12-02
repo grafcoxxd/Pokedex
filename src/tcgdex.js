@@ -80,6 +80,9 @@ async function findPrintedCodeSets(set, lang, sets, fetcher) {
 }
 
 async function matchingSets(set, lang, fetcher, similar = false) {
+  if (/^CBB\d+C$/i.test(set.trim()) && lang !== 'zh-cn') {
+    throw new Error('Dieses Set gehört zu Chinesisch (vereinfacht). Bitte diese Kartensprache auswählen.');
+  }
   const sets = await get(`${lang}/sets`, fetcher);
   if (!Array.isArray(sets)) throw new Error('Ungültige Setliste von TCGdex.');
   if (similar) {

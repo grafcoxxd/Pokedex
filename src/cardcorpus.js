@@ -1,9 +1,6 @@
-import { getSetCards } from './tcgdex.js';
-
 const root = 'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1';
-const tcg = 'https://api.tcgdex.net/v2';
 const catalogs = { ja: 'japanese', 'zh-cn': 'zh-hans' };
-const setIdPattern = /^(?:japanese|zh-hans|international)\/[a-z0-9][a-z0-9-]*$/;
+const setIdPattern = /^(?:japanese|zh-hans|german)\/[a-z0-9][a-z0-9-]*$/;
 
 async function json(url, fetcher) {
   let response;
@@ -33,16 +30,12 @@ function uniqueNumber(cards, number, getNumber) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-function nameKey(value) {
-  return value.trim().toLocaleLowerCase('en');
-}
-
 export async function enrichBoosterSet(result, setCode, language, fetcher = fetch) {
   const catalog = catalogs[language];
   if (!catalog || !result.cards.length) return result;
 
-  const index = await json(`${root}/sets.json`, fetcher);
-  if (!Array.isArray(index.sets)) throw new Error('Ungültige CardCorpus-Setliste.');
+  const index = await json(`${root}/sets/${catalog}.json`, fetcher);
+  if (index?.catalog !== catalog || !Array.isArray(index.sets)) throw new Error('Ungültige CardCorpus-Setliste.');
   const matches = index.sets.filter((set) => set.catalog === catalog &&
     typeof set.code === 'string' && set.code.toUpperCase() === setCode.toUpperCase() &&
     typeof set.id === 'string' && setIdPattern.test(set.id));
@@ -52,41 +45,48 @@ export async function enrichBoosterSet(result, setCode, language, fetcher = fetc
   if (source.id !== matches[0].id || !Array.isArray(source.cards)) throw new Error('Ungültige CardCorpus-Kartenliste.');
   const mapped = result.cards.map((card) => ({
     card,
-    source: uniqueNumber(source.cards, card.number, (candidate) => candidate?.number?.numerator),
+    source: uniqueNumber(source.cards, card.number, (candidate) => candidate?.number?.short),
   }));
   const warnings = [];
-  const referencedSets = new Set();
-  for (const { source: card } of mapped) {
-    const links = card?.links?.counterparts?.international;
-    if (!Array.isArray(links) || links.length !== 1) continue;
-    const link = links[0];
-    if (link.$kind === 'card' && link.language === 'en' &&
-        typeof link.set === 'string' && setIdPattern.test(link.set) && link.set.startsWith('international/') &&
-        typeof link.card === 'string') referencedSets.add(link.set);
+  const files = new Map();
+  function load(path) {
+    if (!files.has(path)) files.set(path, json(`${root}/${path}`, fetcher));
+    return files.get(path);
   }
-
-  const germanSets = new Map();
-  if (referencedSets.size) {
-    try {
-      const englishSets = await json(`${tcg}/en/sets`, fetcher);
-      if (!Array.isArray(englishSets)) throw new Error('Ungültige englische TCGdex-Setliste.');
-      for (const reference of referencedSets) {
-        const indexed = index.sets.filter((set) => set.id === reference && typeof set.name === 'string');
-        if (indexed.length !== 1) continue;
-        const matching = englishSets.filter((set) => typeof set.name === 'string' &&
-          nameKey(set.name) === nameKey(indexed[0].name) &&
-          typeof set.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/.test(set.id));
-        if (matching.length !== 1) continue;
-        try {
-          const german = await getSetCards(matching[0].id, 'de', fetcher, true);
-          if (german) germanSets.set(reference, german);
-        } catch (error) {
-          warnings.push(`Deutsche Kartennamen: ${error.message}`);
+  const germanNames = new Map();
+  const paintings = [...new Set(mapped.map(({ source: card }) => card?.painting?.id)
+    .filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(id)))];
+  for (let i = 0; i < paintings.length; i += 3) {
+    await Promise.all(paintings.slice(i, i + 3).map(async (id) => {
+      try {
+        const painting = await load(`paintings/${id}.json`);
+        if (painting?.id !== id || !Array.isArray(painting.cards) ||
+            painting.cards.some((group) => !Array.isArray(group))) {
+          throw new Error('Ungültige CardCorpus-Motivdaten.');
         }
+        for (const { source: card } of mapped.filter((item) => item.source?.painting?.id === id)) {
+          const groups = painting.cards.filter((group) => group.some((pointer) =>
+            pointer?.$kind === 'card' && pointer.set === source.id && pointer.id === card.id));
+          if (groups.length !== 1) continue;
+          const links = groups[0].filter((pointer) => pointer?.$kind === 'card' &&
+            typeof pointer.set === 'string' && pointer.set.startsWith('german/') &&
+            setIdPattern.test(pointer.set) && typeof pointer.id === 'string');
+          const names = new Set();
+          for (const link of links) {
+            const german = await load(`sets/${link.set}.json`);
+            if (german?.id !== link.set || !Array.isArray(german.cards)) {
+              throw new Error('Ungültige deutsche CardCorpus-Kartenliste.');
+            }
+            const matches = german.cards.filter((entry) => entry?.id === link.id &&
+              entry.language === 'de' && typeof entry.name === 'string' && entry.name.trim());
+            if (matches.length === 1) names.add(matches[0].name);
+          }
+          if (names.size === 1) germanNames.set(card, names.values().next().value);
+        }
+      } catch (error) {
+        warnings.push(`Deutsche Kartennamen: ${error.message}`);
       }
-    } catch (error) {
-      warnings.push(`Deutsche Kartennamen: ${error.message}`);
-    }
+    }));
   }
 
   const cards = mapped.map(({ card, source: entry }) => {
@@ -94,14 +94,11 @@ export async function enrichBoosterSet(result, setCode, language, fetcher = fetc
     const imageId = entry.picture?.front?.image;
     const corpusImage = typeof imageId === 'string' && /^[a-f0-9]{32}$/.test(imageId)
       ? `https://img.cardcorpus.com/s1/480/${imageId}.avif` : null;
-    const links = entry.links?.counterparts?.international;
-    const link = Array.isArray(links) && links.length === 1 ? links[0] : null;
-    const germanSet = link?.$kind === 'card' && link.language === 'en' ? germanSets.get(link.set) : null;
-    const german = germanSet && uniqueNumber(germanSet.cards, link.card, (candidate) => candidate.number);
+    const germanName = germanNames.get(entry);
     return {
       ...card,
       ...(corpusImage ? { corpusImage } : {}),
-      ...(german ? { germanName: german.name } : {}),
+      ...(germanName ? { germanName } : {}),
     };
   });
   const translations = new Map();

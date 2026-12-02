@@ -6,24 +6,26 @@ import { getBoosterSet, getCardCorpusExtra, searchCatalog } from '../src/catalog
 const root = 'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1';
 const tcg = 'https://api.tcgdex.net/v2';
 const imageId = 'b3b1502d491f169018510b895e67ca09';
-const link = { $kind: 'card', set: 'international/pitch-black', card: '048', language: 'en' };
+const link = { $kind: 'card', set: 'german/pitch-black', id: '048' };
 const original = { name: 'Abyss Eye', cards: [
   { id: 'M5-046', name: 'メガダークライex', number: '046', image: null },
   { id: 'M5-118', name: 'メガダークライex', number: '118', image: null },
 ], total: 2 };
 const data = {
-  [`${root}/sets.json`]: { sets: [
+  [`${root}/sets/japanese.json`]: { catalog: 'japanese', sets: [
     { id: 'japanese/abyss-eye', catalog: 'japanese', code: 'M5' },
-    { id: 'international/pitch-black', catalog: 'international', name: 'Pitch Black' },
   ] },
   [`${root}/sets/japanese/abyss-eye.json`]: { id: 'japanese/abyss-eye', cards: [
-    { name: 'Mega Darkrai ex', number: { numerator: '46' }, picture: { front: { image: imageId } },
-      links: { counterparts: { international: [link] } } },
-    { name: 'Mega Darkrai ex', number: { numerator: '118' }, picture: { front: { image: imageId } } },
+    { id: '046', name: 'メガダークライex', number: { short: '46', printed: '046/081' },
+      picture: { front: { image: imageId } }, painting: { $kind: 'painting', id: 'darkrai' } },
+    { id: '118', name: 'メガダークライex', number: { short: '118', printed: '118/081' },
+      picture: { front: { image: imageId } } },
   ] },
-  [`${tcg}/en/sets`]: [{ id: 'me05', name: 'Pitch Black' }],
-  [`${tcg}/de/sets/me05`]: { id: 'me05', name: 'Dunkelnacht',
-    cards: [{ id: 'me05-048', localId: '048', name: 'Mega-Darkrai-ex' }] },
+  [`${root}/paintings/darkrai.json`]: { id: 'darkrai', cards: [
+    [{ $kind: 'card', set: 'japanese/abyss-eye', id: '046' }, link],
+  ] },
+  [`${root}/sets/german/pitch-black.json`]: { id: 'german/pitch-black',
+    cards: [{ id: '048', language: 'de', name: 'Mega-Darkrai-ex' }] },
   [`${tcg}/ko/sets`]: [],
   [`${tcg}/ja/sets`]: [{ id: 'M5', name: 'Abyss Eye' }],
   [`${tcg}/ja/sets/M5`]: { id: 'M5', name: 'Abyss Eye', cards: [
@@ -49,11 +51,13 @@ test('Mehrdeutige Zuordnungen und ungültige Bild-IDs werden nicht übernommen',
     if (url === `${root}/sets/japanese/abyss-eye.json`) {
       const source = data[url];
       return { ok: true, json: async () => ({ ...source, cards: [
-        { ...source.cards[0], picture: { front: { image: '../evil' } },
-          links: { counterparts: { international: [link, link] } } },
+        { ...source.cards[0], picture: { front: { image: '../evil' } } },
         source.cards[1], { ...source.cards[1] },
       ] }) };
     }
+    if (url === `${root}/paintings/darkrai.json`) return { ok: true, json: async () => ({
+      ...data[url], cards: [...data[url].cards, ...data[url].cards],
+    }) };
     return fake(url);
   };
   const result = await enrichBoosterSet(original, 'M5', 'ja', ambiguous);
@@ -69,13 +73,18 @@ test('Widersprüchliche deutsche Namen werden nicht auf Karten ohne Verweis übe
     if (url === `${root}/sets/japanese/abyss-eye.json`) {
       return { ok: true, json: async () => ({ ...data[url], cards: [
         ...data[url].cards,
-        { name: 'Mega Darkrai ex', number: { numerator: '099' },
-          links: { counterparts: { international: [{ ...link, card: '101' }] } } },
+        { id: '099', name: 'メガダークライex', number: { short: '099' },
+          painting: { $kind: 'painting', id: 'other-darkrai' } },
       ] }) };
     }
-    if (url === `${tcg}/de/sets/me05`) {
+    if (url === `${root}/paintings/other-darkrai.json`) {
+      return { ok: true, json: async () => ({ id: 'other-darkrai', cards: [
+        [{ $kind: 'card', set: 'japanese/abyss-eye', id: '099' }, { ...link, id: '101' }],
+      ] }) };
+    }
+    if (url === `${root}/sets/german/pitch-black.json`) {
       return { ok: true, json: async () => ({ ...data[url], cards: [
-        ...data[url].cards, { id: 'me05-101', localId: '101', name: 'Anderer Name' },
+        ...data[url].cards, { id: '101', language: 'de', name: 'Anderer Name' },
       ] }) };
     }
     return fake(url);
@@ -90,7 +99,7 @@ test('Ausfall der Zusatzquelle lässt die gekennzeichnete japanische Vergleichsl
     if (url === `${tcg}/ko/sets/M5`) return { ok: true, json: async () => ({ id: 'M5', name: 'Koreanisch', cards: [] }) };
     if (url === `${tcg}/ja/sets/M5`) return { ok: true, json: async () => ({ id: 'M5', name: 'Japanisch',
       cards: [{ id: 'M5-046', localId: '046', name: 'メガダークライex' }] }) };
-    if (url === `${root}/sets.json`) throw new Error('offline');
+    if (url === `${root}/sets/japanese.json`) throw new Error('offline');
     return fake(url);
   };
   const result = await getBoosterSet('M5', 'ko', 'tcgdex', mock);
@@ -100,7 +109,7 @@ test('Ausfall der Zusatzquelle lässt die gekennzeichnete japanische Vergleichsl
 });
 
 test('Fehler bei der deutschen Zuordnung erhalten das CardCorpus-Bild und zeigen eine Warnung', async () => {
-  const offline = async (url) => url === `${tcg}/en/sets`
+  const offline = async (url) => url === `${root}/sets/german/pitch-black.json`
     ? { ok: false, status: 503 } : fake(url);
   const result = await enrichBoosterSet(original, 'M5', 'ja', offline);
   assert.ok(result.cards[0].corpusImage);
@@ -123,7 +132,7 @@ test('Kartensuche ergänzt japanische Vergleichskarte, ohne Quelle oder Sprache 
 
 test('CardCorpus-Ausfall erhält Suchtreffer und zeigt eine Warnung', async () => {
   const offline = async (url) => {
-    if (url === `${root}/sets.json`) throw new Error('offline');
+    if (url === `${root}/sets/japanese.json`) throw new Error('offline');
     return fake(url);
   };
   const result = await searchCatalog('M5', '118', 'ja', 1, offline);
@@ -138,4 +147,51 @@ test('Gespeicherte Katalogkarte kann CardCorpus-Bild erneut anhand ihrer ID abru
   assert.equal(result.card.germanName, 'Mega-Darkrai-ex');
   assert.match(result.card.corpusImage, /img\.cardcorpus\.com/);
   await assert.rejects(getCardCorpusExtra('M5-118', 'ko', 'tcgdex', fake), /Kartensprache/);
+});
+
+test('Aktuelles chinesisches Schema ordnet CBB6C/0404 über Kartengruppe und deutsche ID zu', async () => {
+  const image = '827465feb94d26c2e6a525754a9d4bf6';
+  const sourceSet = 'zh-hans/gem-pack-volume-6';
+  const germanSet = 'german/stellar-crown';
+  const sourceCards = ['0403', '0404'].map((id) => ({
+    id, name: '安瓢虫', number: { short: id, printed: `${id}/07` },
+    picture: { front: { image } }, painting: { $kind: 'painting', id: 'ledian-1b1n' },
+  }));
+  const fixtures = {
+    [`${root}/sets/zh-hans.json`]: { catalog: 'zh-hans', sets: [
+      { id: sourceSet, catalog: 'zh-hans', code: 'CBB6C' },
+    ] },
+    [`${root}/sets/${sourceSet}.json`]: { id: sourceSet, cards: sourceCards },
+    [`${root}/paintings/ledian-1b1n.json`]: { id: 'ledian-1b1n', cards: [
+      [...sourceCards.map(({ id }) => ({ $kind: 'card', set: sourceSet, id })),
+        { $kind: 'card', set: germanSet, id: '003' }],
+      [{ $kind: 'card', set: germanSet, id: '099' }],
+    ] },
+    [`${root}/sets/${germanSet}.json`]: { id: germanSet, cards: [
+      { id: '003', language: 'de', name: 'Ledian' },
+      { id: '099', language: 'de', name: 'Nicht dieselbe Kartengruppe' },
+    ] },
+  };
+  const calls = [];
+  const fetcher = async (url) => {
+    calls.push(url);
+    assert.ok(url in fixtures, `Unerwartete URL: ${url}`);
+    return { ok: true, json: async () => fixtures[url] };
+  };
+  const result = await enrichBoosterSet({ cards: sourceCards.map(({ id }) => ({
+    id: `CBB6C:${id}`, number: id, name: '安瓢虫', image: null,
+  })) }, 'cbb6c', 'zh-cn', fetcher);
+  assert.deepEqual(result.cards.map(({ germanName, corpusImage }) => [germanName, corpusImage]),
+    sourceCards.map(() => ['Ledian', `https://img.cardcorpus.com/s1/480/${image}.avif`]));
+  assert.deepEqual(result.warnings, []);
+  assert.equal(calls.length, 4, 'Jede Set- oder Motivdatei wird nur einmal geladen');
+});
+
+test('Fehlerhafte Motivdaten erhalten Bilder und werden sichtbar gemeldet', async () => {
+  const mock = async (url) => url === `${root}/paintings/darkrai.json`
+    ? { ok: true, json: async () => ({ id: 'darkrai', cards: [null] }) } : fake(url);
+  const result = await enrichBoosterSet(original, 'M5', 'ja', mock);
+  assert.ok(result.cards[0].corpusImage);
+  assert.equal(result.cards[0].germanName, undefined);
+  assert.match(result.warnings[0], /Ungültige CardCorpus-Motivdaten/);
 });

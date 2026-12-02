@@ -380,7 +380,7 @@ function boosterSearch(container) {
         link.href = 'https://github.com/cardcorpus/pokemon-card-dataset';
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        credit.append(link, '. Deutsche Namen stammen aus zugeordneten TCGdex-Karten.');
+        credit.append(link, '. Deutsche Namen stammen aus zugeordneten CardCorpus-Karten.');
         cards.append(credit);
       }
       const grid = node('div', 'booster-grid');

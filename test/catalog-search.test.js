@@ -5,7 +5,8 @@ import { getBoosterSet, searchBoosterSets, searchCatalog } from '../src/catalog-
 const tcg = 'https://api.tcgdex.net/v2';
 const ptcg = 'https://raw.githubusercontent.com/zsjy947/PTCG-card-data/master/data';
 const data = {
-  'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1/sets.json': { sets: [] },
+  'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1/sets/japanese.json': { catalog: 'japanese', sets: [] },
+  'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1/sets/zh-hans.json': { catalog: 'zh-hans', sets: [] },
   [`${tcg}/zh-cn/sets`]: [{ id: 'CBB4C', name: 'Gem Pack 4' }],
   [`${tcg}/zh-cn/sets/CBB4C`]: { id: 'CBB4C', name: 'Gem Pack 4', cardCount: { total: 2 },
     cards: [{ id: 'CBB4C-0901', localId: '0901', name: 'Panferno' }] },
@@ -23,6 +24,32 @@ test('Set ist verpflichtend; vereinfachtes Chinesisch durchsucht beide Kataloge'
   const result = await searchCatalog('CBB4C', '0901/07', 'zh-cn', 1, fake);
   assert.deepEqual(result.cards.map(({ provider, language }) => [provider, language]),
     [['tcgdex', 'zh-cn'], ['ptcg', 'zh-cn']]);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('CBB-Setcodes verweisen bei falscher Sprache auf vereinfachtes Chinesisch statt die westliche API abzufragen', async () => {
+  const unexpectedFetch = async () => { throw new Error('Keine externe Abfrage bei falscher Sprache'); };
+  await assert.rejects(searchCatalog('cbb6c', '0404', 'de', 1, unexpectedFetch),
+    /Chinesisch \(vereinfacht\).*Kartensprache/);
+  await assert.rejects(searchBoosterSets('CBB6C', 'en', 1, unexpectedFetch),
+    /Chinesisch \(vereinfacht\).*Kartensprache/);
+});
+
+test('CBB6C und 0404 finden die chinesische Ledian-Karte unabhängig von Großschreibung', async () => {
+  const mock = async (url) => {
+    const fixtures = {
+      [`${tcg}/zh-cn/sets`]: [],
+      [`${ptcg}/sets_index.json`]: [{ id: 'CBB6C', code: 'CBB6C', name: 'Gem Pack 6' }],
+      [`${ptcg}/cards/CBB6C.json`]: [
+        { setCode: 'CBB6C', cardIndex: '0404', cardName: '安瓢虫', nameEn: 'Ledian' },
+      ],
+      'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1/sets/zh-hans.json': { catalog: 'zh-hans', sets: [] },
+    };
+    return { ok: url in fixtures, status: url in fixtures ? 200 : 404, json: async () => fixtures[url] };
+  };
+  const result = await searchCatalog('cbb6c', '0404', 'zh-cn', 1, mock);
+  assert.deepEqual(result.cards.map(({ id, englishName, language }) => [id, englishName, language]),
+    [['CBB6C:0404', 'Ledian', 'zh-cn']]);
   assert.deepEqual(result.warnings, []);
 });
 
@@ -71,7 +98,7 @@ test('Setübersicht zeigt Ausfall einzelner Quellen und ungültige Suchanfragen'
   assert.match(found.warnings[0], /PTCG-card-data.*offline/);
   await assert.rejects(searchBoosterSets(' ', 'de', 1, fake), /Setnamen/);
   await assert.rejects(searchBoosterSets('CBB4C', 'zh-cn', 0, fake), /Suchseite/);
-  await assert.rejects(searchBoosterSets('CBB4C', 'de', 1, async () => { throw new Error('offline'); }), /offline/);
+  await assert.rejects(searchBoosterSets('Testset', 'de', 1, async () => { throw new Error('offline'); }), /offline/);
 });
 
 test('Koreanische Setübersicht bietet japanische Vergleichslisten ausdrücklich gekennzeichnet an', async () => {
