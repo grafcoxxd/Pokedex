@@ -11,7 +11,14 @@
 <body>
   <header class="topbar">
     <div class="brand"><button type="button" id="home" class="brand-mark" aria-label="Zurück zur Binderübersicht">◉</button><span>NICK'S PRIVATE <small>Pokédex</small></span></div>
-    <button id="open-booster" class="secondary booster-open" type="button">Booster-Übersicht</button>
+    <div class="topbar-actions">
+      <button id="open-booster" class="secondary icon-button" type="button" aria-label="Booster-Übersicht" title="Booster-Übersicht">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 2h14l-1 2 1 2v12l-1 2 1 2H5l1-2-1-2V6l1-2-1-2zm2.5 4v12h9V6h-9zm4.5 2 1.2 2.4 2.6.4-1.9 1.8.5 2.6-2.4-1.3-2.4 1.3.5-2.6-1.9-1.8 2.6-.4L12 8z"/></svg>
+      </button>
+      <button id="open-settings" class="secondary icon-button" type="button" aria-label="Binder-Einstellungen" title="Binder-Einstellungen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.8 7.8 0 0 0 0-2l2-1.6-2-3.5-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3H9l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.6a7.8 7.8 0 0 0 0 2l-2 1.6 2 3.5 2.4-1a7.6 7.6 0 0 0 1.7 1L9 21h6l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.5-2-1.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+      </button>
+    </div>
   </header>
   <main>
     <div id="collection-view">
@@ -36,6 +43,16 @@
     </section>
   </main>
   <footer>POKÉMON-BINDER <span>Deine Sammlung. Deine Ordnung.</span> <a href="/qr.html" class="qr-link">QR-Codes</a></footer>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-top">
+      <span class="eyebrow">SAMMLUNG VERWALTEN</span>
+      <button id="close-settings" class="close" type="button" aria-label="Schließen">×</button>
+    </div>
+    <h2 id="settings-title" class="general-title">Binder-Einstellungen</h2>
+    <p class="form-note">Benenne deine Binder um oder entferne ihre Karten.</p>
+    <p id="settings-message" class="settings-message" role="status" aria-live="polite" hidden></p>
+    <div id="settings-binders" class="settings-binders"></div>
+  </dialog>
   <dialog id="booster-dialog" class="booster-dialog" aria-labelledby="booster-title">
     <div class="dialog-top">
       <span class="eyebrow">KARTENKATALOG</span>

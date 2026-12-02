@@ -19,7 +19,8 @@ export function validate(data) {
   const homes = new Map();
   const references = [];
   for (const binder of data.binders) {
-    if (!BINDER_NAMES.has(binder.id) || binder.name !== BINDER_NAMES.get(binder.id) ||
+    if (!BINDER_NAMES.has(binder.id) || typeof binder.name !== 'string' ||
+        !binder.name.trim() || binder.name !== binder.name.trim() || binder.name.length > 40 ||
         binders.has(binder.id) || !Array.isArray(binder.entries)) {
       throw new Error('Ungültiger oder doppelter Binder.');
     }
@@ -180,6 +181,31 @@ export function addCard(data, dex, set, number, cardLanguage) {
   if (cardLanguage !== undefined) card.cardLanguage = cardLanguage;
   data.cards.push(card);
   return card;
+}
+
+export function renameBinder(data, id, name) {
+  validate(data);
+  const binder = data.binders.find((item) => item.id === id);
+  if (!binder) throw new Error('Binder nicht gefunden.');
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 40) {
+    throw new Error('Der Bindername muss zwischen 1 und 40 Zeichen lang sein.');
+  }
+  const trimmed = name.trim();
+  if (data.binders.some((item) => item.id !== id && item.name.toLocaleLowerCase('de') === trimmed.toLocaleLowerCase('de'))) {
+    throw new Error('Dieser Bindername wird bereits verwendet.');
+  }
+  binder.name = trimmed;
+  return binder.name;
+}
+
+export function clearBinder(data, id) {
+  validate(data);
+  const binder = data.binders.find((item) => item.id === id);
+  if (!binder) throw new Error('Binder nicht gefunden.');
+  const homes = new Set(binder.entries.filter((entry) => entry.kind === 'home').map((entry) => entry.dex));
+  const before = data.cards.length;
+  data.cards = data.cards.filter((card) => !homes.has(card.dex));
+  return before - data.cards.length;
 }
 
 export function setHolo(data, id, holo) {

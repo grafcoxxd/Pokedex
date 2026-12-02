@@ -111,7 +111,19 @@ button.brand-mark:focus-visible { outline: 2px solid #7da68e; outline-offset: 2p
 .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .confirm-actions button { min-height: 42px; }
 .confirm-actions .primary { padding: 10px 18px; }
-.booster-open { font-size: 13px; white-space: nowrap; }
+.topbar-actions { display: flex; gap: 8px; }
+.icon-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 9px; }
+.icon-button svg { width: 24px; height: 24px; }
+.icon-button:hover { background: #edf5ee; }
+.settings-binders { display: grid; gap: 12px; }
+.settings-message { padding: 10px 12px; border-radius: 5px; background: #edf5ee; color: #355d47; font-size: 13px; }
+.settings-message.error { background: #fff0ed; color: #a63c32; }
+.settings-binder { border: 1px solid #e3ebe3; border-radius: 7px; padding: 14px; min-width: 0; }
+.settings-binder .field input { margin-bottom: 10px; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-actions button { min-height: 42px; }
+.settings-clear { color: #a63c32; border-color: #e8c9c4; }
+.binder-tab strong { max-width: 100%; overflow-wrap: anywhere; }
 .booster-dialog { width: min(850px, calc(100% - 30px)); }
 .booster-sets { display: grid; gap: 6px; margin-top: 12px; }
 .booster-set { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; color: #355d47; background: #edf5ee; border: 0; border-radius: 6px; padding: 12px; }

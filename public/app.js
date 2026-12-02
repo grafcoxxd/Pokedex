@@ -999,6 +999,68 @@ function showCollection() {
   else $('#search').focus({ preventScroll: true });
 }
 
+function renderBinderSettings() {
+  const container = $('#settings-binders');
+  container.replaceChildren();
+  for (const binder of binders) {
+    const form = node('form', 'settings-binder');
+    const label = node('label', 'field', `Binder ${binder.id} · Name`);
+    const input = node('input');
+    input.value = binder.name;
+    input.maxLength = 40;
+    input.required = true;
+    label.append(input);
+    const actions = node('div', 'settings-actions');
+    const save = node('button', 'secondary', 'Umbenennen');
+    save.type = 'submit';
+    const clear = button('Binder leeren', 'secondary settings-clear', async () => {
+      if (!confirm(`Alle Karten im ${binder.name}-Binder dauerhaft entfernen? Die Pokédex-Einträge seiner Pokémon werden wieder gesperrt. Karten in anderen Bindern bleiben erhalten.`)) return;
+      try {
+        clear.disabled = true;
+        if (!await protectedRequest(`/api/binders/${binder.id}`, { method: 'DELETE' })) return;
+        await refresh();
+        if (currentDetail !== null) showDetail(currentDetail);
+        renderBinderSettings();
+        settingsMessage(`${binder.name}-Binder wurde geleert.`);
+      } catch (error) {
+        settingsMessage(error.message, true);
+      } finally {
+        clear.disabled = false;
+      }
+    });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        save.disabled = true;
+        if (!await protectedRequest(`/api/binders/${binder.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: input.value }),
+        })) return;
+        await refresh();
+        if (currentDetail !== null) showDetail(currentDetail);
+        renderBinderSettings();
+        settingsMessage('Binder wurde umbenannt.');
+      } catch (error) {
+        settingsMessage(error.message, true);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    actions.append(save, clear);
+    const count = countCards(binder);
+    form.append(label, node('p', 'form-note', `${count} ${count === 1 ? 'Karte' : 'Karten'} · Region ${String(binder.id).padStart(2, '0')}`), actions);
+    container.append(form);
+  }
+}
+
+function settingsMessage(text, error = false) {
+  const message = $('#settings-message');
+  message.textContent = text;
+  message.classList.toggle('error', error);
+  message.hidden = false;
+}
+
 $('#search').addEventListener('input', () => { page = 1; render(); });
 $('#previous').addEventListener('click', () => { page--; render(); });
 $('#next').addEventListener('click', () => { page++; render(); });
@@ -1021,6 +1083,18 @@ $('#open-booster').addEventListener('click', () => {
   $('#booster-dialog').showModal();
 });
 $('#close-booster').addEventListener('click', () => $('#booster-dialog').close());
+$('#open-settings').addEventListener('click', async () => {
+  try {
+    await refresh();
+    if (currentDetail !== null) showDetail(currentDetail);
+    renderBinderSettings();
+    $('#settings-message').hidden = true;
+    $('#settings-dialog').showModal();
+  } catch (error) {
+    notify(error.message, true);
+  }
+});
+$('#close-settings').addEventListener('click', () => $('#settings-dialog').close());
 $('#confirm-close').addEventListener('click', () => $('#card-confirm').close('cancel'));
 $('#card-confirm').addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {

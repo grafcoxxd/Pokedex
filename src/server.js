@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { addCard, BINDER_CAPACITY, linkCard, positions, removeCard, setHolo } from './binder.js';
+import { addCard, BINDER_CAPACITY, clearBinder, linkCard, positions, removeCard, renameBinder, setHolo } from './binder.js';
 import { createStore } from './storage.js';
 import { getCard } from './tcgdex.js';
 import { getChineseCard } from './ptcg.js';
@@ -277,6 +277,36 @@ const server = createServer(async (req, res) => {
       try {
         const card = await mutate((data) => addCard(data, input.dex, input.set, input.number, input.cardLanguage));
         respond(res, 201, { card });
+      } catch (error) {
+        if (error.code) throw error;
+        respond(res, 400, { error: error.message });
+      }
+      return;
+    }
+    const binderMatch = url.pathname.match(/^\/api\/binders\/(\d+)$/);
+    if (binderMatch && ['PATCH', 'DELETE'].includes(req.method)) {
+      if (!isSameOrigin(req)) {
+        respond(res, 403, { error: 'Fremde Herkunft ist nicht erlaubt.' });
+        return;
+      }
+      if (!authorizeEdit(req, res)) return;
+      let input;
+      if (req.method === 'PATCH') {
+        if (!req.headers['content-type']?.startsWith('application/json')) {
+          respond(res, 415, { error: 'JSON erforderlich.' });
+          return;
+        }
+        input = await body(req);
+      }
+      try {
+        const id = Number(binderMatch[1]);
+        if (req.method === 'PATCH') {
+          const name = await mutate((data) => renameBinder(data, id, input?.name));
+          respond(res, 200, { name });
+        } else {
+          const removed = await mutate((data) => clearBinder(data, id));
+          respond(res, 200, { removed });
+        }
       } catch (error) {
         if (error.code) throw error;
         respond(res, 400, { error: error.message });

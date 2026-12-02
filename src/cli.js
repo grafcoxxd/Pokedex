@@ -8,7 +8,7 @@ const [command, ...args] = process.argv.slice(2);
 const usage = `Befehle:
   node src/cli.js init
   node src/cli.js search <Name oder National-Dex-Nummer>
-  node src/cli.js binder <Kanto|Johto|Hoenn|Sinnoh>
+  node src/cli.js binder <Bindername>
   node src/cli.js add-card <National-Dex-Nummer> <Set> <Kartennummer>
   node src/cli.js remove-card <Karten-ID>
 

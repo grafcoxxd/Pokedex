@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { addCard, BINDER_CAPACITY, loadDatabase, positions, removeCard, saveDatabase, search, validate } from '../src/binder.js';
+import { addCard, BINDER_CAPACITY, clearBinder, loadDatabase, positions, removeCard, renameBinder, saveDatabase, search, validate } from '../src/binder.js';
 
 const seedPath = fileURLToPath(new URL('../data/seed.json', import.meta.url));
 
@@ -49,6 +49,29 @@ test('Mehrere Karten verschieben nur nachfolgende Plätze im Heimat-Binder', asy
   assert.deepEqual(search(data, 152)[0].slots[0], originalOtherBinder);
   removeCard(data, fifth.id);
   assert.equal(relative(search(data, 134)[0].slots[0]), relative(before) + 3);
+});
+
+test('Umbenennen und Leeren betreffen nur den Heimat-Binder', async () => {
+  const data = await loadDatabase(seedPath);
+  addCard(data, 133, 'Test', '1');
+  addCard(data, 133, 'Test', '2');
+  addCard(data, 475, 'Test', '3');
+  const original = search(await loadDatabase(seedPath), 134)[0].slots[0];
+  assert.equal(renameBinder(data, 1, '  Meine Karten  '), 'Meine Karten');
+  assert.equal(search(data, 133)[0].homeBinder, 'Meine Karten');
+  assert.throws(() => renameBinder(data, 1, 'johto'), /bereits verwendet/);
+  assert.throws(() => renameBinder(data, 1, ' '.repeat(2)), /Bindername/);
+  assert.throws(() => renameBinder(data, 1, 'x'.repeat(41)), /Bindername/);
+  assert.throws(() => clearBinder(data, 99), /nicht gefunden/);
+  assert.equal(clearBinder(data, 4), 0);
+  assert.equal(search(data, 475)[0].slots[0].card.number, '3');
+  assert.equal(clearBinder(data, 1), 2);
+  assert.equal(data.binders[0].name, 'Meine Karten');
+  assert.deepEqual(search(data, 133)[0].slots[0].card, null);
+  assert.deepEqual(search(data, 134)[0].slots[0], original);
+  assert.equal(search(data, 475)[0].slots[0].card.number, '3');
+  assert.equal(search(data, 475)[0].placeholders.length, 1);
+  validate(data);
 });
 
 test('Guardevoir-Karten belegen das reservierte und danach unmittelbar folgende Fächer', async () => {

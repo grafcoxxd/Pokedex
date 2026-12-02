@@ -91,6 +91,23 @@ test('Webserver liefert und speichert gleichzeitige Änderungen zuverlässig', a
     })).status, 403);
     assert.equal((await fetch(cardUrl, { method: 'DELETE', headers: { 'X-Edit-Password': password } })).status, 200);
     assert.equal((await loadDatabase(path)).cards.length, 2);
+    const binderUrl = `${url}/api/binders/1`;
+    const rename = (headers, name) => fetch(binderUrl, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ name }),
+    });
+    assert.equal((await rename({}, 'Testbinder')).status, 401);
+    assert.equal((await rename({ 'X-Edit-Password': password, Origin: 'https://example.com' }, 'Testbinder')).status, 403);
+    assert.equal((await rename({ 'X-Edit-Password': password }, 'Johto')).status, 400);
+    assert.equal((await rename({ 'X-Edit-Password': password }, 'Testbinder')).status, 200);
+    assert.equal((await loadDatabase(path)).binders[0].name, 'Testbinder');
+    assert.equal((await fetch(binderUrl, { method: 'DELETE' })).status, 401);
+    const cleared = await fetch(binderUrl, { method: 'DELETE', headers: { 'X-Edit-Password': password } });
+    assert.equal(cleared.status, 200);
+    assert.equal((await cleared.json()).removed, 2);
+    const reloaded = await loadDatabase(path);
+    assert.equal(reloaded.cards.length, 0);
+    assert.equal(reloaded.binders[0].name, 'Testbinder');
     for (let i = 0; i < 10; i++) {
       assert.equal((await fetch(cardUrl, { method: 'DELETE', headers: { 'X-Edit-Password': 'falsch' } })).status, 401);
     }
