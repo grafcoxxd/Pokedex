@@ -1,6 +1,9 @@
-import { getCard, getSetCards, searchCards, searchSets } from './tcgdex.js';
-import { getChineseCard, getChineseSetCards, hasChineseSetCards, searchChineseCards, searchChineseSets } from './ptcg.js';
+import { getCard, getSetCards, searchCards, searchMatchingSets } from './tcgdex.js';
+import { getChineseCard, getChineseSetCards, hasChineseSetCards, searchChineseCards, searchMatchingChineseSets } from './ptcg.js';
 import { enrichBoosterSet } from './cardcorpus.js';
+
+const availabilityCaches = new WeakMap();
+const availabilityTtl = 5 * 60 * 1000;
 
 async function enrich(result, id, language, fetcher) {
   try {
@@ -19,41 +22,60 @@ async function setHasCards(item, fetcher) {
   return Boolean(comparison && comparison.cards.length);
 }
 
+function cachedSetHasCards(item, fetcher) {
+  let cache = availabilityCaches.get(fetcher);
+  if (!cache) {
+    cache = new Map();
+    availabilityCaches.set(fetcher, cache);
+  }
+  const key = JSON.stringify([item.provider, item.language, item.id]);
+  const existing = cache.get(key);
+  if (existing && existing.expires > Date.now()) return existing.promise;
+  const entry = { expires: Infinity };
+  entry.promise = setHasCards(item, fetcher).then((value) => {
+    entry.expires = Date.now() + availabilityTtl;
+    return value;
+  }, (error) => {
+    if (cache.get(key) === entry) cache.delete(key);
+    throw error;
+  });
+  cache.delete(key);
+  cache.set(key, entry);
+  if (cache.size > 2000) cache.delete(cache.keys().next().value);
+  return entry.promise;
+}
+
 async function availableSets(source, page, fetcher) {
   const available = [];
   const warnings = [];
-  let rawPage = 1;
-  let more = true;
-  while (more && available.length <= page * 15) {
-    const result = await source.search(rawPage++);
-    more = result.hasMore;
-    for (let i = 0; i < result.sets.length; i += 5) {
-      const batch = result.sets.slice(i, i + 5);
-      const checks = await Promise.allSettled(batch.map((item) => setHasCards(item, fetcher)));
-      for (const [index, check] of checks.entries()) {
-        if (check.status === 'fulfilled') {
-          if (check.value) available.push(batch[index]);
-        } else {
-          available.push(batch[index]);
-          warnings.push(`${source.name}, ${batch[index].name}: Kartenliste konnte nicht geprüft werden: ${check.reason.message}`);
-        }
+  const matches = await source.search();
+  let index = 0;
+  while (index < matches.length && available.length <= page * 15) {
+    const batchSize = Math.min(5, page * 15 + 1 - available.length);
+    const batch = matches.slice(index, index + batchSize);
+    index += batch.length;
+    const checks = await Promise.allSettled(batch.map((item) => cachedSetHasCards(item, fetcher)));
+    for (const [batchIndex, check] of checks.entries()) {
+      if (check.status === 'fulfilled') {
+        if (check.value) available.push(batch[batchIndex]);
+      } else {
+        available.push(batch[batchIndex]);
+        warnings.push(`${source.name}, ${batch[batchIndex].name}: Kartenliste konnte nicht geprüft werden: ${check.reason.message}`);
       }
     }
   }
   return { sets: available.slice((page - 1) * 15, page * 15),
-    hasMore: available.length > page * 15 || more, warnings };
+    hasMore: available.length > page * 15, warnings };
 }
 
 export async function searchBoosterSets(set, language, page = 1, fetcher = fetch) {
   if (!Number.isInteger(page) || page < 1 || page > 1000) throw new Error('Ungültige Suchseite.');
-  const sources = [{ name: 'TCGdex', search: (rawPage) => searchSets(set, language, rawPage, fetcher) }];
-  if (language === 'zh-cn') sources.push({ name: 'PTCG-card-data', search: (rawPage) => searchChineseSets(set, rawPage, fetcher) });
+  const sources = [{ name: 'TCGdex', search: () => searchMatchingSets(set, language, fetcher) }];
+  if (language === 'zh-cn') sources.push({ name: 'PTCG-card-data', search: () => searchMatchingChineseSets(set, fetcher) });
   if (language === 'ko') sources.push({
     name: 'TCGdex (japanischer Vergleich)',
-    search: async (rawPage) => {
-      const result = await searchSets(set, 'ja', rawPage, fetcher);
-      return { ...result, sets: result.sets.map((item) => ({ ...item, comparison: true })) };
-    },
+    search: async () => (await searchMatchingSets(set, 'ja', fetcher))
+      .map((item) => ({ ...item, comparison: true })),
   });
   const results = await Promise.allSettled(sources.map((source) => availableSets(source, page, fetcher)));
   const sets = [];

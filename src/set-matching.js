@@ -1,4 +1,4 @@
-function normalize(value) {
+export function normalizeSetName(value) {
   return value.toLocaleLowerCase('de').normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
@@ -17,10 +17,10 @@ function editDistance(a, b) {
 }
 
 export function scoreSet(query, name, codes = []) {
-  const search = normalize(query);
+  const search = normalizeSetName(query);
   if (!search) return 0;
-  const normalizedName = normalize(name);
-  const normalizedCodes = codes.filter((code) => typeof code === 'string').map(normalize);
+  const normalizedName = normalizeSetName(name);
+  const normalizedCodes = codes.filter((code) => typeof code === 'string').map(normalizeSetName);
   if (normalizedCodes.includes(search)) return 10000;
   if (normalizedName === search) return 9000;
   if (normalizedName.includes(search)) return 8000;

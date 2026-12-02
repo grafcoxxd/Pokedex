@@ -65,6 +65,18 @@ test('Ungültige Bild-URLs, fehlende Bilder und API-Fehler werden behandelt', as
   await assert.rejects(getCard('x-1', 'de', async () => ({ ok: false, status: 503 })), /HTTP 503/);
 });
 
+test('Kartenkategorie wird sprachunabhängig erkannt, fehlende Kategorien bleiben unbekannt', async () => {
+  const card = { id: 'x-1', localId: '1', name: 'Piepi-Puppe', set: { name: 'Set' } };
+  const lookup = (category) => getCard('x-1', 'de', async () => ({
+    ok: true, json: async () => ({ ...card, category }),
+  }));
+  assert.equal((await lookup('Trainer')).isPokemon, false);
+  assert.equal((await lookup('Energy')).isPokemon, false);
+  assert.equal((await lookup('Pokémon')).isPokemon, true);
+  assert.equal((await lookup('Pokemon')).isPokemon, true);
+  assert.equal((await lookup(undefined)).isPokemon, null);
+});
+
 test('Weitere passende Sets können durchgeblättert werden', async () => {
   const many = async (url) => ({
     ok: true,
@@ -145,6 +157,8 @@ test('Gedrucktes Setkürzel wird mit Sprachzusatz über den englischen Setnamen 
     const result = await searchCards(code, '078/103', 'de', fetcher);
     assert.deepEqual(result.cards.map((card) => card.id), ['me06-078']);
   }
+  assert.deepEqual((await searchCards('Delta Herrschaft', '078/103', 'de', fetcher)).cards.map((card) => card.id),
+    ['me06-078']);
   assert.equal((await searchCards('DLR EN', '078/103', 'de', fetcher)).cards.length, 0);
   await assert.rejects(searchCards('DLR DE', '078/103', 'de', async (url) => {
     if (url.startsWith('https://api.pokemontcg.io/')) throw new Error('offline');

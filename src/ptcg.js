@@ -1,4 +1,4 @@
-import { scoreSet } from './set-matching.js';
+import { normalizeSetName, scoreSet } from './set-matching.js';
 
 const base = 'https://raw.githubusercontent.com/zsjy947/PTCG-card-data/master/data';
 const validId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
@@ -68,20 +68,25 @@ export async function hasChineseSetCards(id, fetcher = fetch) {
   return (await cardsFor({ id }, fetcher)).length > 0;
 }
 
-export async function searchChineseSets(query, page = 1, fetcher = fetch) {
+export async function searchMatchingChineseSets(query, fetcher = fetch) {
   if (typeof query !== 'string' || !query.trim() || query.length > 200) {
     throw new Error('Bitte einen Setnamen oder ein Setkürzel eingeben.');
   }
-  if (!Number.isInteger(page) || page < 1 || page > 1000) throw new Error('Ungültige Suchseite.');
   const sets = (await index(fetcher))
     .map((item) => ({ item, score: scoreSet(query, item.name, [item.id, item.code]) }))
     .filter((match) => match.score > 0)
     .sort((a, b) => b.score - a.score)
     .map((match) => match.item);
+  return sets.map((item) => ({
+    id: item.id, name: item.name, provider: 'ptcg', language: 'zh-cn',
+  }));
+}
+
+export async function searchChineseSets(query, page = 1, fetcher = fetch) {
+  if (!Number.isInteger(page) || page < 1 || page > 1000) throw new Error('Ungültige Suchseite.');
+  const sets = await searchMatchingChineseSets(query, fetcher);
   return {
-    sets: sets.slice((page - 1) * 15, page * 15).map((item) => ({
-      id: item.id, name: item.name, provider: 'ptcg', language: 'zh-cn',
-    })),
+    sets: sets.slice((page - 1) * 15, page * 15),
     totalSets: sets.length,
     hasMore: page * 15 < sets.length,
   };
@@ -105,8 +110,10 @@ export async function searchChineseCards(set, number, page = 1, fetcher = fetch)
   }
   if (!Number.isInteger(page) || page < 1 || page > 1000) throw new Error('Ungültige Suchseite.');
   const [part, suffix] = number.trim().split(/\s*\/\s*/);
+  const normalizedName = normalizeSetName(set);
   const sets = (await index(fetcher)).filter((item) => !set.trim() ||
-    normalize(item.name).includes(normalize(set)) || normalize(item.id).includes(normalize(set)));
+    (normalizedName && normalizeSetName(item.name).includes(normalizedName)) ||
+    normalize(item.id).includes(normalize(set)));
   if (/^\d{4}$/.test(part) && suffix && numberKey(suffix) === '7') {
     sets.sort((a, b) => Number(/^CBB\d+C$/i.test(b.id)) - Number(/^CBB\d+C$/i.test(a.id)));
   }

@@ -11,8 +11,12 @@ function resolveByName(card, names) {
 }
 
 export async function resolvePokemon(card, fetcher = fetch, names = []) {
+  if (card.isPokemon === false) return { dexIds: [], source: 'non-pokemon' };
   const dexIds = [...new Set(card.dexIds)];
   if (dexIds.length) return { dexIds, source: 'catalog' };
+  if (card.provider !== 'ptcg' && card.isPokemon !== true) {
+    return { dexIds: [], source: null, error: 'Die Kartenkategorie ist unbekannt. Bitte die Zuordnung selbst prüfen.' };
+  }
   const named = resolveByName(card, names);
   if (named.length) return { dexIds: named, source: 'name' };
   if (card.provider !== 'ptcg' || typeof card.englishName !== 'string' ||

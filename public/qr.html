@@ -39,10 +39,12 @@
       </label>
       <p id="warning" class="warning" hidden>Diese Adresse funktioniert nur auf diesem Gerät. Für Scans mit dem Handy muss die App unter einer vom Handy erreichbaren Adresse laufen (z. B. dem Heimnetz oder einem Webserver); trage sie hier ein.</p>
       <label>Binder
-        <select id="binder"><option value="all">Alle Binder</option></select>
+        <select id="binder" disabled><option value="all">Alle Binder</option></select>
       </label>
-      <button id="print" type="button">Drucken</button>
-      <p id="count" class="note"></p>
+      <button id="print" type="button" disabled>Drucken</button>
+      <p id="error" class="warning" role="alert" hidden></p>
+      <button id="retry" type="button" hidden>Erneut versuchen</button>
+      <p id="count" class="note" role="status">Binder werden geladen …</p>
     </div>
     <div id="grid" class="grid"></div>
   </main>

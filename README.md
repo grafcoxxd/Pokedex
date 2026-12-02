@@ -1,12 +1,13 @@
 # Pokémon-Binder
 
-Diese lokale Web-Testanwendung verwaltet die übermittelte Binderliste und berechnet Standorte bei jeder Abfrage neu. Sie benötigt Node.js 20 oder neuer und keine zusätzlichen Pakete. QR-Codes sind noch nicht implementiert.
+Diese Web-Testanwendung verwaltet die übermittelte Binderliste, berechnet Standorte bei jeder Abfrage neu und erzeugt QR-Codes für Pokémon. Sie benötigt Node.js 20 oder neuer und die im Projekt angegebenen npm-Pakete.
 
 ## Start
 
 In PowerShell im Projektordner starten:
 
 ```powershell
+npm install
 npm start
 ```
 
@@ -24,11 +25,11 @@ Die Felder für Dex-Nummer, Angaben und Entwicklungen übernehmen die Typfarben 
 
 ### Kartenbilder
 
-Wähle **+ Karte hinzufügen** oberhalb der Binder, um eine Karte ohne vorherige Pokémon-Suche hinzuzufügen. Gib Setname oder Setkürzel und die aufgedruckte Kartennummer ein, beispielsweise `001/189`, und wähle die Sprache. Wähle den passenden Katalogtreffer; die App ermittelt das Pokémon anhand der National-Dex-Nummer des Katalogs und zeigt es vor dem Speichern zur Bestätigung an. Für PTCG-card-data ohne Dex-Nummer wird bei einem einfachen englischen Pokémonnamen zusätzlich [PokéAPI](https://pokeapi.co/) abgefragt und der Name exakt verglichen. Ist die Zuordnung unklar oder sind mehrere Pokémon angegeben, wähle das Pokémon selbst. Pokémon außerhalb der vorhandenen Binder können nicht hinzugefügt werden. Auch Trainer- und Energiekarten besitzen keinen Pokémon-Binderplatz; nicht eindeutig erkannte Treffer müssen sorgfältig geprüft werden.
+Wähle **+ Karte hinzufügen** oberhalb der Binder, um eine Karte ohne vorherige Pokémon-Suche hinzuzufügen. Gib Setname oder Setkürzel und die aufgedruckte Kartennummer ein, beispielsweise `001/189`, und wähle die Sprache. Wähle den passenden Katalogtreffer; die App ermittelt das Pokémon anhand der National-Dex-Nummer des Katalogs und zeigt es vor dem Speichern zur Bestätigung an. Bei deutschen TCGdex-Pokémonkarten ohne Dex-Nummer wird ersatzweise der Name verglichen, sofern die Quelle die Kategorie Pokémon angibt. Für PTCG-card-data ohne Dex-Nummer wird bei einem einfachen englischen Pokémonnamen zusätzlich [PokéAPI](https://pokeapi.co/) abgefragt und der Name exakt verglichen. Ist die Zuordnung unklar oder sind mehrere Pokémon angegeben, wähle das Pokémon selbst. Pokémon außerhalb der vorhandenen Binder können nicht hinzugefügt werden. Von TCGdex als Trainer- oder Energiekarte gekennzeichnete Karten werden nicht zugeordnet; wenn eine Quelle keine Kategorie angibt, muss die Zuordnung sorgfältig geprüft werden.
 
 Nach dem Bestätigen belegt die erste Karte das reservierte Fach des Pokémon, weitere Karten folgen unmittelbar dahinter; spätere Einträge rücken weiter. Die Suche bleibt geöffnet: Set und Sprache bleiben stehen, die Kartennummer wird für die nächste Karte geleert. Alternativ öffne ein Pokémon und wähle dort **Karte hinzufügen**; auch hier bleibt die Suche nach dem Hinzufügen geöffnet. Bereits erfasste Karten ohne Bildverknüpfung können weiterhin über **Bild suchen** verknüpft werden.
 
-Die Suche bei [TCGdex](https://tcgdex.dev/) unterstützt Deutsch, Englisch, Japanisch, Koreanisch und traditionelles sowie vereinfachtes Chinesisch. Vor und nach dem Schrägstrich werden bei Zahlen führende Nullen ignoriert. Die Suche vergleicht den Teil vor `/`; falls die Quelle die vollständige Nummer einschließlich `/` enthält, wird auch der zweite Teil verglichen. Andernfalls wird dieser ausdrücklich als nicht überprüft markiert. Setgrößen werden nicht als Filter verwendet. Auch Sondernummern wie `TG12` können gesucht werden. Passende Sets werden je Katalog in Gruppen von 15 durchsucht; mit **Weitere Sets** sind zusätzliche Ergebnisse erreichbar.
+Die Suche bei [TCGdex](https://tcgdex.dev/) unterstützt Deutsch, Englisch, Japanisch, Koreanisch und traditionelles sowie vereinfachtes Chinesisch. Bei Setnamen werden Satzzeichen und Leerzeichen gleich behandelt. Vor und nach dem Schrägstrich werden bei Zahlen führende Nullen ignoriert. Die Suche vergleicht den Teil vor `/`; falls die Quelle die vollständige Nummer einschließlich `/` enthält, wird auch der zweite Teil verglichen. Andernfalls wird dieser ausdrücklich als nicht überprüft markiert. Setgrößen werden nicht als Filter verwendet. Auch Sondernummern wie `TG12` können gesucht werden. Passende Sets werden je Katalog in Gruppen von 15 durchsucht; mit **Weitere Sets** sind zusätzliche Ergebnisse erreichbar.
 
 Für deutsche und englische Karten können auch gedruckte westliche Setkürzel wie `DLR` oder `DLR DE` eingegeben werden. Falls TCGdex das Kürzel nicht direkt kennt, sucht die App es bei der Pokémon TCG API und gleicht den englischen Setnamen mit TCGdex ab. Nicht alle Kürzel und Sets sind dort verfügbar; die Zuordnung ist kein Nachweis des Boosterinhalts. Sprachzusätze müssen zur ausgewählten Kartensprache passen.
 
@@ -48,7 +49,7 @@ Die Suche benötigt Internetzugang: Der Server ruft Setlisten und passende Sets 
 
 ### Booster-Übersicht
 
-Über **Booster-Übersicht** im Kopfbereich lässt sich ein Setname oder Setcode wie `sv9a` mit Kartensprache suchen. Ab drei Zeichen erscheinen Vorschläge; Leerzeichen und Bindestriche werden gleich behandelt und kleinere Schreibfehler berücksichtigt. Sets ohne verfügbare Kartenliste werden ausgeblendet. Kann eine Liste nicht geprüft werden, bleibt der Vorschlag mit einer Warnung sichtbar. Wähle anschließend einen Treffer, um die bei TCGdex gelisteten Karten mit Namen, Nummern und verfügbaren Bildern zu sehen. Für vereinfachtes Chinesisch werden zusätzlich Ergebnisse von PTCG-card-data angeboten. Fehlende Bilder werden nach Möglichkeit durch gekennzeichnete Ersatzbilder ersetzt, bevorzugt aus Deutschland; Motiv oder Variante können abweichen. Die Katalogabdeckung unterscheidet sich nach Sprache und Set.
+Über **Booster-Übersicht** im Kopfbereich lässt sich ein Setname oder Setcode wie `sv9a` mit Kartensprache suchen. Ab drei Zeichen erscheinen Vorschläge; Leerzeichen und Bindestriche werden gleich behandelt und kleinere Schreibfehler berücksichtigt. Sets ohne verfügbare Kartenliste werden ausgeblendet. Kann eine Liste nicht geprüft werden, bleibt der Vorschlag mit einer Warnung sichtbar. Erfolgreiche Prüfungen werden bis zu fünf Minuten im Server zwischengespeichert. Wähle anschließend einen Treffer, um die bei TCGdex gelisteten Karten mit Namen, Nummern und verfügbaren Bildern zu sehen. Für vereinfachtes Chinesisch werden zusätzlich Ergebnisse von PTCG-card-data angeboten. Fehlende Bilder werden nach Möglichkeit durch gekennzeichnete Ersatzbilder ersetzt, bevorzugt aus Deutschland; Motiv oder Variante können abweichen. Die Katalogabdeckung unterscheidet sich nach Sprache und Set.
 
 Für koreanische Sets fehlen bei TCGdex häufig Kartenlisten. In diesem Fall zeigt die App, sofern vorhanden, eine ausdrücklich gekennzeichnete japanische Vergleichsliste mit gleicher Set-ID. Bei koreanischer Suche werden außerdem japanische Vergleichssets angeboten. Diese Listen sind kein Nachweis für die koreanische Ausgabe oder deren Boosterinhalt.
 
@@ -112,7 +113,7 @@ Beispiel mit leerer Sammlung: Galagladi steht in Hoenn auf Seite 4, Steckplatz 6
 - `cards`: einzelne Kartenexemplare mit eindeutiger ID, Dex-Nummer, Set und Kartennummer sowie optionaler tatsächlicher Kartensprache `cardLanguage`. Die Sprache einer Katalogverknüpfung bezeichnet dagegen die Quelle und kann bei Vergleichskarten abweichen. Die Reihenfolge bestimmt die Sortierung der Exemplare innerhalb eines Pokémon.
 - Seiten und Steckplätze werden aus Eintragsreihenfolge und Kartenanzahl berechnet und nicht redundant gespeichert.
 
-Die Vorlage deckt die gelieferten vier Binder ab, nicht alle Pokémon oder Binder späterer Generationen. Der Webserver reiht seine eigenen Schreibvorgänge ein; gleichzeitiges Schreiben durch mehrere Server oder die Kommandozeile wird nicht synchronisiert. Die JSON-Datei ist für die lokale Nutzung gedacht. Für eine spätere Mehrbenutzer-Web-App sind insbesondere Speicherung, Synchronisierung und Zugriffsschutz neu zu gestalten.
+Die Vorlage deckt die gelieferten vier Binder ab, nicht alle Pokémon oder Binder späterer Generationen. PostgreSQL-Änderungen werden bei Konflikten erneut auf den aktuellen Stand angewendet. Dafür müssen alle Serverinstanzen auf dem aktuellen Stand sein; ältere Versionen berücksichtigen diese Synchronisierung nicht. Zugriffe der Webserver und der Kommandozeile auf dieselbe lokale JSON-Datei werden über eine Dateisperre synchronisiert; externe Programme müssen diese Sperre ebenfalls beachten. Die Kommandozeile verwendet weiterhin nur die lokale Datei. Ansichten in anderen geöffneten Browsern aktualisieren sich nicht automatisch. Für öffentliche Nutzung gelten die oben beschriebenen Einschränkungen des Zugriffsschutzes.
 
 Tests ausführen:
 

@@ -13,11 +13,21 @@ test('National-Dex-Angaben aus dem Katalog werden dedupliziert übernommen', asy
 
 test('Deutsche Karten ohne Dex-Angabe werden über den Pokémon-Namen erkannt', async () => {
   const names = [{ dex: 133, name: 'Evoli' }, { dex: 6, name: 'Glurak' }, { dex: 25, name: 'Pikachu' }];
-  const base = { dexIds: [], provider: 'tcgdex', language: 'de' };
+  const base = { dexIds: [], provider: 'tcgdex', language: 'de', isPokemon: true };
   assert.deepEqual(await resolvePokemon({ ...base, name: 'Evoli' }, fetch, names), { dexIds: [133], source: 'name' });
   assert.deepEqual(await resolvePokemon({ ...base, name: 'Mega-Glurak-ex' }, fetch, names), { dexIds: [6], source: 'name' });
   assert.deepEqual(await resolvePokemon({ ...base, name: 'Pikachu & Evoli' }, fetch, names), { dexIds: [25, 133], source: 'name' });
   assert.deepEqual(await resolvePokemon({ ...base, name: 'Hyperball' }, fetch, names), { dexIds: [], source: null });
+});
+
+test('Trainerkarten und Karten mit unbekannter Kategorie werden nicht anhand des Namens zugeordnet', async () => {
+  const names = [{ dex: 35, name: 'Piepi' }];
+  const card = { dexIds: [], provider: 'tcgdex', language: 'de', name: 'Piepi-Puppe' };
+  assert.deepEqual(await resolvePokemon({ ...card, isPokemon: false }, fetch, names),
+    { dexIds: [], source: 'non-pokemon' });
+  assert.match((await resolvePokemon({ ...card, isPokemon: null }, fetch, names)).error, /Kartenkategorie.*unbekannt/);
+  assert.deepEqual(await resolvePokemon({ ...card, isPokemon: false, dexIds: [35] }, fetch, names),
+    { dexIds: [], source: 'non-pokemon' });
 });
 
 test('Englischer PTCG-Pokémonname wird exakt mit PokéAPI abgeglichen', async () => {

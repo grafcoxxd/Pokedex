@@ -4,7 +4,10 @@ const storageKey = 'qr-base-url';
 const base = document.querySelector('#base');
 const binderSelect = document.querySelector('#binder');
 const grid = document.querySelector('#grid');
-let binders = [];
+const errorMessage = document.querySelector('#error');
+const retry = document.querySelector('#retry');
+const print = document.querySelector('#print');
+let binders = null;
 
 base.value = localStorage.getItem(storageKey) || location.origin;
 
@@ -26,10 +29,12 @@ function svgFor(text) {
 }
 
 function render() {
+  if (!binders) return;
   const root = cleanBase();
   const local = !root || /^https?:\/\/(localhost|127\.|\[::1\])/.test(root);
   document.querySelector('#warning').hidden = !local;
   grid.replaceChildren();
+  print.disabled = !root;
   if (!root) {
     document.querySelector('#count').textContent = 'Bitte eine gültige Adresse eingeben.';
     return;
@@ -57,14 +62,47 @@ base.addEventListener('input', () => {
   render();
 });
 binderSelect.addEventListener('change', render);
-document.querySelector('#print').addEventListener('click', () => window.print());
+print.addEventListener('click', () => window.print());
 
-const response = await fetch('/api/binders');
-({ binders } = await response.json());
-for (const binder of binders) {
-  const option = document.createElement('option');
-  option.value = String(binder.id);
-  option.textContent = `${binder.name}-Binder`;
-  binderSelect.append(option);
+async function loadBinders() {
+  retry.disabled = true;
+  errorMessage.hidden = true;
+  document.querySelector('#count').textContent = 'Binder werden geladen …';
+  try {
+    const response = await fetch('/api/binders');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!Array.isArray(data?.binders) || data.binders.some((binder) =>
+      !binder || !Number.isInteger(binder.id) || typeof binder.name !== 'string' ||
+      !Array.isArray(binder.entries) || binder.entries.some((entry) =>
+        !entry || !['home', 'placeholder'].includes(entry.kind) ||
+        !Number.isInteger(entry.dex) || entry.dex < 1 || typeof entry.name !== 'string'))) {
+      throw new Error('Ungültige Binderdaten');
+    }
+    binders = data.binders;
+    for (const binder of binders) {
+      const option = document.createElement('option');
+      option.value = String(binder.id);
+      option.textContent = `${binder.name}-Binder`;
+      binderSelect.append(option);
+    }
+    binderSelect.disabled = false;
+    retry.hidden = true;
+    render();
+  } catch (error) {
+    binders = null;
+    binderSelect.replaceChildren(binderSelect.querySelector('option[value="all"]'));
+    binderSelect.disabled = true;
+    print.disabled = true;
+    grid.replaceChildren();
+    errorMessage.textContent = `Binder konnten nicht geladen werden: ${error.message}.`;
+    errorMessage.hidden = false;
+    document.querySelector('#count').textContent = '';
+    retry.hidden = false;
+  } finally {
+    retry.disabled = false;
+  }
 }
-render();
+
+retry.addEventListener('click', loadBinders);
+await loadBinders();

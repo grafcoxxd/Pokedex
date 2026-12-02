@@ -1,4 +1,4 @@
-import { scoreSet } from './set-matching.js';
+import { normalizeSetName, scoreSet } from './set-matching.js';
 
 const API = 'https://api.tcgdex.net/v2';
 const languages = new Set(['de', 'en', 'ja', 'ko', 'zh-tw', 'zh-cn']);
@@ -91,23 +91,30 @@ async function matchingSets(set, lang, fetcher, similar = false) {
     if (ranked.length) return ranked;
     return findPrintedCodeSets(set, lang, sets, fetcher);
   }
+  const normalizedName = normalizeSetName(set);
   let matches = sets.filter((item) => item && typeof item.name === 'string' && idPattern.test(item.id) &&
-    (!set.trim() || normalize(item.name).includes(normalize(set)) || normalize(item.id) === normalize(set)));
+    (!set.trim() || (normalizedName && normalizeSetName(item.name).includes(normalizedName)) ||
+      normalize(item.id) === normalize(set)));
   if (!matches.length) matches = await findPrintedCodeSets(set, lang, sets, fetcher);
   return matches;
 }
 
-export async function searchSets(set, lang, page = 1, fetcher = fetch) {
+export async function searchMatchingSets(set, lang, fetcher = fetch) {
   language(lang);
   if (typeof set !== 'string' || !set.trim() || set.length > 200) {
     throw new Error('Bitte einen Setnamen oder ein Setkürzel eingeben.');
   }
-  if (!Number.isInteger(page) || page < 1 || page > 1000) throw new Error('Ungültige Suchseite.');
   const matches = await matchingSets(set, lang, fetcher, true);
+  return matches.map((item) => ({
+    id: item.id, name: item.name, provider: 'tcgdex', language: lang,
+  }));
+}
+
+export async function searchSets(set, lang, page = 1, fetcher = fetch) {
+  if (!Number.isInteger(page) || page < 1 || page > 1000) throw new Error('Ungültige Suchseite.');
+  const matches = await searchMatchingSets(set, lang, fetcher);
   return {
-    sets: matches.slice((page - 1) * 15, page * 15).map((item) => ({
-      id: item.id, name: item.name, provider: 'tcgdex', language: lang,
-    })),
+    sets: matches.slice((page - 1) * 15, page * 15),
     totalSets: matches.length,
     hasMore: page * 15 < matches.length,
   };
@@ -174,6 +181,8 @@ export async function getCard(id, lang, fetcher = fetch) {
   return { id, language: lang, name: card.name, image: cleanImage(card.image),
     set: card.set.name, setId: typeof card.set.id === 'string' && idPattern.test(card.set.id) ? card.set.id : null,
     number: card.localId,
+    isPokemon: typeof card.category === 'string' && card.category.trim()
+      ? normalize(card.category) === 'pokemon' : null,
     dexIds: Array.isArray(card.dexId) ? card.dexId.filter(Number.isInteger) : [],
     illustrator: typeof card.illustrator === 'string' ? card.illustrator : null,
     hp: typeof card.hp === 'number' ? card.hp : null,

@@ -145,3 +145,41 @@ test('Paginierung berücksichtigt leere Sets vor dem Seitenumbruch', async () =>
   assert.equal(third.hasMore, false);
   assert.equal(new Set([...first.sets, ...second.sets, ...third.sets].map((set) => set.id)).size, 31);
 });
+
+test('Setprüfung lädt nur benötigte Treffer und nutzt Ergebnisse auf späteren Seiten erneut', async () => {
+  let indexes = 0;
+  let details = 0;
+  const mock = async (url) => {
+    if (url === `${tcg}/ja/sets`) {
+      indexes++;
+      return { ok: true, json: async () => Array.from(
+        { length: 50 }, (_, index) => ({ id: `s${index}`, name: `Set ${index}` })) };
+    }
+    const id = url.split('/').pop();
+    details++;
+    return { ok: true, json: async () => ({
+      id, name: id, cards: [{ id: `${id}-1`, localId: '1', name: 'Karte' }],
+    }) };
+  };
+  assert.equal((await searchBoosterSets('Set', 'ja', 1, mock)).sets.length, 15);
+  assert.equal(indexes, 1);
+  assert.equal(details, 16);
+  assert.equal((await searchBoosterSets('Set', 'ja', 2, mock)).sets.length, 15);
+  assert.equal(indexes, 2);
+  assert.equal(details, 31);
+  await searchBoosterSets('Set', 'ja', 1, mock);
+  assert.equal(details, 31);
+});
+
+test('Fehlgeschlagene Setprüfungen werden beim nächsten Versuch erneut ausgeführt', async () => {
+  let attempts = 0;
+  const mock = async (url) => {
+    if (url === `${tcg}/ja/sets`) return { ok: true, json: async () => [{ id: 's1', name: 'Set' }] };
+    attempts++;
+    if (attempts === 1) return { ok: false, status: 503 };
+    return { ok: true, json: async () => ({ id: 's1', name: 'Set', cards: [] }) };
+  };
+  assert.equal((await searchBoosterSets('Set', 'ja', 1, mock)).warnings.length, 1);
+  assert.deepEqual((await searchBoosterSets('Set', 'ja', 1, mock)).sets, []);
+  assert.equal(attempts, 2);
+});

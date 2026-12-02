@@ -63,7 +63,13 @@ function authorizeEdit(req, res) {
 }
 
 async function catalogCard(id, language, provider) {
-  if (!provider || provider === 'tcgdex') return getCard(id, language);
+  if (!provider || provider === 'tcgdex') {
+    const card = await getCard(id, language);
+    if (card.isPokemon === false) {
+      throw new Error('Trainer- und Energiekarten können keinem Pokémon-Binderplatz zugeordnet werden.');
+    }
+    return card;
+  }
   if (provider === 'ptcg' && language === 'zh-cn') return getChineseCard(id);
   throw new Error('Ungültige Katalogquelle oder Kartensprache.');
 }
@@ -97,12 +103,7 @@ async function body(req) {
 
 let mutations = Promise.resolve();
 function mutate(action) {
-  const result = mutations.then(async () => {
-    const data = await store.load();
-    const result = action(data);
-    await store.save(data);
-    return result;
-  });
+  const result = mutations.then(() => store.mutate(action));
   mutations = result.catch(() => {});
   return result;
 }

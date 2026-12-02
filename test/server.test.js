@@ -139,3 +139,84 @@ test('Ohne konfiguriertes Passwort sind Änderungen gesperrt, Hinzufügen bleibt
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('Zwei Server und CLI synchronisieren Dateizugriffe und lehnen Trainerkarten ab', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pokemon-multiserver-'));
+  const path = join(dir, 'collection.json');
+  const serverPath = fileURLToPath(new URL('../src/server.js', import.meta.url));
+  const cliPath = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+  const env = { ...process.env, BINDER_DB: path, DATABASE_URL: '', PORT: '0',
+    HOST: '127.0.0.1', EDIT_PASSWORD: 'test' };
+  const preload = `data:text/javascript,${encodeURIComponent(`
+    globalThis.fetch = async () => ({
+      ok: true, json: async () => ({
+        id: 'base1-70', name: 'Piepi-Puppe', localId: '70', category: 'Trainer', set: { name: 'Grundset' }
+      })
+    });
+  `)}`;
+  const children = [];
+  function startServer(mock) {
+    const child = spawn(process.execPath, [...(mock ? ['--import', preload] : []), serverPath], {
+      env, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    children.push(child);
+    let errors = '';
+    child.stderr.on('data', (chunk) => { errors += chunk; });
+    return new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code) => reject(new Error(`Server beendet: ${code} ${errors}`)));
+      child.stdout.on('data', (chunk) => {
+        const match = String(chunk).match(/127\.0\.0\.1:(\d+)/);
+        if (match) resolve(`http://127.0.0.1:${match[1]}`);
+      });
+    });
+  }
+  try {
+    const [first, second] = await Promise.all([startServer(true), startServer(false)]);
+    const cardUrl = `${first}/api/catalog-card?id=base1-70&language=de&provider=tcgdex&resolvePokemon=1`;
+    const lookup = await fetch(cardUrl);
+    assert.equal(lookup.status, 400);
+    assert.match((await lookup.json()).error, /Trainer- und Energiekarten/);
+    const rejected = await fetch(`${first}/api/cards`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dex: 35, number: '70', catalog: { id: 'base1-70', language: 'de', provider: 'tcgdex' } }),
+    });
+    assert.equal(rejected.status, 400);
+    const post = (url, number) => fetch(`${url}/api/cards`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dex: 133, set: 'Test', number }),
+    });
+    const cli = spawn(process.execPath, [cliPath, 'add-card', '25', 'CLI', '1'], {
+      env, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let cliErrors = '';
+    cli.stderr.on('data', (chunk) => { cliErrors += chunk; });
+    const requests = Array.from({ length: 12 }, (_, index) =>
+      post(index % 2 ? first : second, String(index)));
+    const [responses, [code]] = await Promise.all([Promise.all(requests), once(cli, 'exit')]);
+    assert.equal(code, 0, cliErrors);
+    assert.ok(responses.every((response) => response.status === 201));
+    const data = await loadDatabase(path);
+    assert.equal(data.cards.length, 13);
+    assert.equal(data.cards.filter((card) => card.dex === 25).length, 1);
+    for (const url of [first, second]) {
+      const view = await (await fetch(`${url}/api/binders`)).json();
+      const entries = view.binders.flatMap((binder) => binder.entries);
+      assert.equal(entries.find((entry) => entry.dex === 133 && entry.kind === 'home').slots.length, 12);
+    }
+    const link = await fetch(`${first}/api/cards/${data.cards[0].id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Edit-Password': 'test' },
+      body: JSON.stringify({ id: 'base1-70', language: 'de', provider: 'tcgdex' }),
+    });
+    assert.equal(link.status, 400);
+    assert.equal((await loadDatabase(path)).cards.length, 13);
+  } finally {
+    await Promise.all(children.map(async (child) => {
+      if (child.exitCode !== null) return;
+      const exited = once(child, 'exit');
+      child.kill();
+      await exited;
+    }));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
