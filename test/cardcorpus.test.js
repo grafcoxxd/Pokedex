@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { enrichBoosterSet } from '../src/cardcorpus.js';
-import { getBoosterSet, getCardCorpusExtra, searchCatalog } from '../src/catalog-search.js';
+import { enrichBoosterSet, getCardCorpusCard, searchCardCorpusCards } from '../src/cardcorpus.js';
+import { addCard, linkCard, loadDatabase, validate } from '../src/binder.js';
+import { getBoosterSet, getCardCorpusExtra, searchBoosterSets, searchCatalog } from '../src/catalog-search.js';
+import { findBoosterImage } from '../src/fallback.js';
 
 const root = 'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1';
 const tcg = 'https://api.tcgdex.net/v2';
@@ -146,7 +148,7 @@ test('Gespeicherte Katalogkarte kann CardCorpus-Bild erneut anhand ihrer ID abru
   assert.equal(result.card.id, 'M5-118');
   assert.equal(result.card.germanName, 'Mega-Darkrai-ex');
   assert.match(result.card.corpusImage, /img\.cardcorpus\.com/);
-  await assert.rejects(getCardCorpusExtra('M5-118', 'ko', 'tcgdex', fake), /Kartensprache/);
+  await assert.rejects(getCardCorpusExtra('M5-118', 'fr', 'tcgdex', fake), /Kartensprache/);
 });
 
 test('Aktuelles chinesisches Schema ordnet CBB6C/0404 über Kartengruppe und deutsche ID zu', async () => {
@@ -194,4 +196,91 @@ test('Fehlerhafte Motivdaten erhalten Bilder und werden sichtbar gemeldet', asyn
   assert.ok(result.cards[0].corpusImage);
   assert.equal(result.cards[0].germanName, undefined);
   assert.match(result.warnings[0], /Ungültige CardCorpus-Motivdaten/);
+});
+
+function koreanCatalog() {
+  const set = { id: 'korean/eevee-heroes', catalog: 'korean', code: 'S6a', name: 'Eevee Heroes' };
+  const fixtures = {
+    [`${root}/sets/korean.json`]: { catalog: 'korean', sets: [set] },
+    [`${root}/sets/japanese.json`]: { catalog: 'japanese', sets: [] },
+    [`${root}/sets/${set.id}.json`]: { ...set, cards: [
+      { id: '029', name: 'Electrode', number: { short: '029', printed: '029/069' },
+        cardType: 'pokemon', species: [{ id: 101 }], picture: { front: { image: imageId } } },
+      { id: '067', name: 'Trainer', number: { short: '067' }, cardType: 'trainer' },
+    ] },
+    [`${tcg}/ko/sets`]: [{ id: 'S6a', name: set.name }],
+    [`${tcg}/ja/sets`]: [{ id: 'S6a', name: set.name }],
+    [`${tcg}/ko/sets/S6a`]: { id: 'S6a', name: set.name, cards: [] },
+    [`${tcg}/ja/sets/S6a`]: { id: 'S6a', name: set.name, cards: [] },
+  };
+  return async (url) => ({ ok: url in fixtures, status: 404, json: async () => fixtures[url] });
+}
+
+test('Bestehende Suche findet die koreanische Originalkarte trotz leerer TCGdex-Listen', async () => {
+  const mock = koreanCatalog();
+  const result = await searchCatalog('s6a', '0029/0069', 'ko', 1, mock);
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.cards.length, 1);
+  const card = result.cards[0];
+  assert.equal(card.id, 'korean/eevee-heroes:029');
+  assert.equal(card.provider, 'cardcorpus');
+  assert.equal(card.language, 'ko');
+  assert.equal(card.comparison, false);
+  assert.equal(card.suffixVerified, true);
+  assert.equal(card.number, '029/069');
+  assert.deepEqual(card.dexIds, [101]);
+  assert.equal(card.image, `https://img.cardcorpus.com/s1/480/${imageId}.avif`);
+  assert.equal((await searchCardCorpusCards('S6a', '029/070', 'ko', 1, mock)).cards.length, 0);
+  const sets = await searchBoosterSets('S6a', 'ko', 1, mock);
+  assert.deepEqual(sets.sets.map(({ id }) => id), ['korean/eevee-heroes']);
+  const booster = await getBoosterSet(card.setId, 'ko', 'cardcorpus', mock);
+  assert.equal(booster.cards.length, 2);
+  assert.equal(booster.cards[1].isPokemon, false);
+});
+
+test('CardCorpus-Verknüpfungen bleiben beim Laden sicher und ersetzen andere Quellen mit Rollback', async () => {
+  const data = await loadDatabase(new URL('../data/seed.json', import.meta.url));
+  const card = addCard(data, 101, 'S6a', '029/069', 'ko');
+  const found = await getCardCorpusCard('korean/eevee-heroes:029', 'ko', koreanCatalog());
+  linkCard(data, card.id, found);
+  assert.equal(validate(JSON.parse(JSON.stringify(data))).cards[0].cardcorpus.id, found.id);
+  assert.throws(() => linkCard(data, card.id, { ...found, image: 'https://example.com/image' }), /Ungültige CardCorpus/);
+  assert.equal(card.cardcorpus.id, found.id);
+  assert.throws(() => linkCard(data, card.id, { ...found, language: 'ja' }), /Ungültige CardCorpus/);
+  assert.equal(card.cardLanguage, 'ko');
+  linkCard(data, card.id, { id: 'S6a-029', language: 'ko', name: 'Electrode', image: null, provider: 'tcgdex' });
+  assert.equal(card.cardcorpus, undefined);
+  linkCard(data, card.id, found);
+  assert.equal(card.tcgdex, undefined);
+  await assert.rejects(getCardCorpusCard('../eevee-heroes:029', 'ko', koreanCatalog()), /Ungültige/);
+  await assert.rejects(getCardCorpusCard(found.id, 'ja', koreanCatalog()), /Ungültige/);
+});
+
+test('CardCorpus-Bildausfall kann auf das ursprüngliche TCGdex-Bild zurückfallen', async () => {
+  const base = koreanCatalog();
+  const mock = async (url) => {
+    if (url === `${tcg}/ko/sets/S6a`) return { ok: true, json: async () => ({
+      id: 'S6a', name: 'Eevee Heroes', cards: [
+        { id: 'S6a-029', localId: '029', name: 'Electrode', image: 'https://assets.tcgdex.net/ko/swsh/S6a/029' },
+      ],
+    }) };
+    return base(url);
+  };
+  const image = await findBoosterImage('cardcorpus', 'ko', 'korean/eevee-heroes:029', mock);
+  assert.equal(image.language, 'ko');
+  assert.match(image.url, /^https:\/\/assets\.tcgdex\.net\//);
+});
+
+test('Nicht erreichbare CardCorpus-Setliste verdrängt keine verfügbare TCGdex-Liste', async () => {
+  const base = koreanCatalog();
+  const mock = async (url) => {
+    if (url === `${root}/sets/korean/eevee-heroes.json`) return { ok: false, status: 503 };
+    if (url === `${tcg}/ko/sets/S6a`) return { ok: true, json: async () => ({
+      id: 'S6a', name: 'Eevee Heroes', cards: [{ id: 'S6a-029', localId: '029', name: 'Electrode' }],
+    }) };
+    return base(url);
+  };
+  const result = await searchBoosterSets('S6a', 'ko', 1, mock);
+  assert.ok(result.sets.some((set) => set.provider === 'tcgdex' && set.language === 'ko'));
+  assert.match(result.warnings.join(' '), /CardCorpus.*503/);
 });

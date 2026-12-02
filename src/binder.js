@@ -80,7 +80,18 @@ export function validate(data) {
         card.ptcg.language !== 'zh-cn' || typeof card.ptcg.name !== 'string' || card.ptcg.image !== null)) {
       throw new Error('Ungültige PTCG-Kartenverknüpfung.');
     }
-    if (card.tcgdex && card.ptcg) throw new Error('Karte hat mehrere Katalogverknüpfungen.');
+    if (card.cardcorpus !== undefined) {
+      const link = card.cardcorpus;
+      const catalogs = { de: 'german', en: 'english', ja: 'japanese', ko: 'korean', 'zh-cn': 'zh-hans', 'zh-tw': 'zh-hant' };
+      if (!link || typeof link.id !== 'string' ||
+          !/^(?:english|german|japanese|korean|zh-hans|zh-hant)\/[a-z0-9][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/.test(link.id) ||
+          !catalogs[link.language] || !link.id.startsWith(`${catalogs[link.language]}/`) ||
+          typeof link.name !== 'string' || (link.image !== null && (typeof link.image !== 'string' ||
+            !/^https:\/\/img\.cardcorpus\.com\/s1\/480\/[a-f0-9]{32}\.avif$/.test(link.image)))) {
+        throw new Error('Ungültige CardCorpus-Kartenverknüpfung.');
+      }
+    }
+    if ([card.tcgdex, card.ptcg, card.cardcorpus].filter(Boolean).length > 1) throw new Error('Karte hat mehrere Katalogverknüpfungen.');
     if (card.cardLanguage !== undefined && !['de', 'en', 'ja', 'ko', 'zh-tw', 'zh-cn'].includes(card.cardLanguage)) {
       throw new Error('Ungültige Kartensprache.');
     }
@@ -265,10 +276,11 @@ export function linkCard(data, id, catalogCard, cardLanguage) {
   validate(data);
   const card = data.cards.find((item) => item.id === id);
   if (!card) throw new Error(`Karte ${id} nicht gefunden.`);
-  const key = catalogCard.provider === 'ptcg' ? 'ptcg' : 'tcgdex';
-  const previous = { tcgdex: card.tcgdex, ptcg: card.ptcg, cardLanguage: card.cardLanguage };
+  const key = catalogCard.provider === 'cardcorpus' ? 'cardcorpus' : catalogCard.provider === 'ptcg' ? 'ptcg' : 'tcgdex';
+  const previous = { tcgdex: card.tcgdex, ptcg: card.ptcg, cardcorpus: card.cardcorpus, cardLanguage: card.cardLanguage };
   delete card.tcgdex;
   delete card.ptcg;
+  delete card.cardcorpus;
   card[key] = { id: catalogCard.id, language: catalogCard.language,
     name: catalogCard.name, image: catalogCard.image };
   if (cardLanguage !== undefined) card.cardLanguage = cardLanguage;
@@ -278,6 +290,7 @@ export function linkCard(data, id, catalogCard, cardLanguage) {
     delete card[key];
     if (previous.tcgdex !== undefined) card.tcgdex = previous.tcgdex;
     if (previous.ptcg !== undefined) card.ptcg = previous.ptcg;
+    if (previous.cardcorpus !== undefined) card.cardcorpus = previous.cardcorpus;
     if (previous.cardLanguage === undefined) delete card.cardLanguage;
     else card.cardLanguage = previous.cardLanguage;
     throw error;

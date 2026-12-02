@@ -181,8 +181,12 @@ test('Zwei Server und CLI synchronisieren Dateizugriffe und lehnen Trainerkarten
   const env = { ...process.env, BINDER_DB: path, DATABASE_URL: '', PORT: '0',
     HOST: '127.0.0.1', EDIT_PASSWORD: 'test' };
   const preload = `data:text/javascript,${encodeURIComponent(`
-    globalThis.fetch = async () => ({
-      ok: true, json: async () => ({
+    globalThis.fetch = async (url) => ({
+      ok: true, json: async () => url.includes('cardcorpus') ? {
+        id: 'korean/eevee-heroes', cards: [
+          { id: '067', name: 'Trainer', number: { short: '067' }, cardType: 'trainer' }
+        ]
+      } : ({
         id: 'base1-70', name: 'Piepi-Puppe', localId: '70', category: 'Trainer', set: { name: 'Grundset' }
       })
     });
@@ -215,6 +219,16 @@ test('Zwei Server und CLI synchronisieren Dateizugriffe und lehnen Trainerkarten
       body: JSON.stringify({ dex: 35, number: '70', catalog: { id: 'base1-70', language: 'de', provider: 'tcgdex' } }),
     });
     assert.equal(rejected.status, 400);
+    const corpusLink = { id: 'korean/eevee-heroes:067', language: 'ko', provider: 'cardcorpus' };
+    const corpusLookup = await fetch(`${first}/api/catalog-card?${new URLSearchParams(corpusLink)}&resolvePokemon=1`);
+    assert.equal(corpusLookup.status, 400);
+    assert.match((await corpusLookup.json()).error, /Trainer- und Energiekarten/);
+    const corpusRejected = await fetch(`${first}/api/cards`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dex: 101, number: '067', catalog: corpusLink }),
+    });
+    assert.equal(corpusRejected.status, 400);
+    assert.match((await corpusRejected.json()).error, /Trainer- und Energiekarten/);
     const post = (url, number, position) => fetch(`${url}/api/cards`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dex: 133, set: 'Test', number, position }),

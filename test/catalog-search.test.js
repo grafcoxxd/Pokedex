@@ -4,6 +4,7 @@ import { getBoosterSet, searchBoosterSets, searchCatalog } from '../src/catalog-
 
 const tcg = 'https://api.tcgdex.net/v2';
 const ptcg = 'https://raw.githubusercontent.com/zsjy947/PTCG-card-data/master/data';
+const corpus = 'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1';
 const data = {
   'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1/sets/japanese.json': { catalog: 'japanese', sets: [] },
   'https://raw.githubusercontent.com/cardcorpus/pokemon-card-dataset/main/v1/sets/zh-hans.json': { catalog: 'zh-hans', sets: [] },
@@ -177,6 +178,7 @@ test('Setprüfung lädt nur benötigte Treffer und nutzt Ergebnisse auf spätere
   let indexes = 0;
   let details = 0;
   const mock = async (url) => {
+    if (url === `${corpus}/sets/japanese.json`) return { ok: true, json: async () => ({ catalog: 'japanese', sets: [] }) };
     if (url === `${tcg}/ja/sets`) {
       indexes++;
       return { ok: true, json: async () => Array.from(
@@ -201,6 +203,7 @@ test('Setprüfung lädt nur benötigte Treffer und nutzt Ergebnisse auf spätere
 test('Fehlgeschlagene Setprüfungen werden beim nächsten Versuch erneut ausgeführt', async () => {
   let attempts = 0;
   const mock = async (url) => {
+    if (url === `${corpus}/sets/japanese.json`) return { ok: true, json: async () => ({ catalog: 'japanese', sets: [] }) };
     if (url === `${tcg}/ja/sets`) return { ok: true, json: async () => [{ id: 's1', name: 'Set' }] };
     attempts++;
     if (attempts === 1) return { ok: false, status: 503 };

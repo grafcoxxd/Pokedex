@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { addCard, BINDER_CAPACITY, clearBinder, exhibitCard, linkCard, positions, removeCard, renameBinder, setHolo } from './binder.js';
 import { createStore } from './storage.js';
 import { getCard } from './tcgdex.js';
+import { getCardCorpusCard } from './cardcorpus.js';
 import { getChineseCard } from './ptcg.js';
 import { getBoosterSet, getCardCorpusExtra, searchBoosterSets, searchCatalog } from './catalog-search.js';
 import { findBoosterImage, findGermanImage } from './fallback.js';
@@ -63,8 +64,8 @@ function authorizeEdit(req, res) {
 }
 
 async function catalogCard(id, language, provider) {
-  if (!provider || provider === 'tcgdex') {
-    const card = await getCard(id, language);
+  if (!provider || provider === 'tcgdex' || provider === 'cardcorpus') {
+    const card = provider === 'cardcorpus' ? await getCardCorpusCard(id, language) : await getCard(id, language);
     if (card.isPokemon === false) {
       throw new Error('Trainer- und Energiekarten können keinem Pokémon-Binderplatz zugeordnet werden.');
     }

@@ -1,5 +1,6 @@
 import { getChineseCard } from './ptcg.js';
-import { getCard } from './tcgdex.js';
+import { getCard, searchCards } from './tcgdex.js';
+import { getCardCorpusCard, getCardCorpusComparison } from './cardcorpus.js';
 
 const englishSetsUrl = 'https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master/sets/en.json';
 const api = 'https://api.tcgdex.net/v2';
@@ -34,6 +35,10 @@ function stageKey(stage) {
 }
 
 export async function findGermanImage(provider, language, id, fetcher = fetch) {
+  if (provider === 'cardcorpus') {
+    const german = await getCardCorpusComparison(id, language, 'de', fetcher);
+    return german?.image ? { url: german.image, label: `${german.name} · ${german.set} · ${german.number}` } : null;
+  }
   if (provider === 'tcgdex') {
     const original = await getCard(id, language, fetcher);
     if (language === 'de') return null;
@@ -86,6 +91,16 @@ async function findChineseImage(id, targetLanguage, fetcher) {
 }
 
 export async function findBoosterImage(provider, language, id, fetcher = fetch) {
+  if (provider === 'cardcorpus') {
+    const original = await getCardCorpusCard(id, language, fetcher);
+    const result = await searchCards(original.set, original.number, language, fetcher);
+    if (result.cards.length === 1 && result.cards[0].image) {
+      const card = result.cards[0];
+      return { url: card.image, label: `${card.name} · ${card.set} · ${card.number}`, language };
+    }
+    const german = await findGermanImage(provider, language, id, fetcher);
+    return german ? { ...german, language: 'de' } : null;
+  }
   const german = await findGermanImage(provider, language, id, fetcher);
   if (german) return { ...german, language: 'de' };
   if (provider === 'ptcg') {

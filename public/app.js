@@ -240,49 +240,61 @@ function cardImage(url, label, onError) {
   return container;
 }
 
-function addGermanFallback(container, provider, language, id) {
-  const note = node('span', 'fallback-note', 'Deutsches Ersatzbild wird gesucht …');
+function catalogName(provider) {
+  return provider === 'cardcorpus' ? 'CardCorpus' : provider === 'ptcg' ? 'PTCG-card-data' : 'TCGdex';
+}
+
+function preferredCardImage(container, card, fallback) {
+  const showOriginal = () => {
+    if (card.image && card.image !== card.corpusImage) {
+      container.replaceChildren(cardImage(card.image, card.name, fallback));
+    } else {
+      container.replaceChildren(cardImage(null, card.name));
+      fallback();
+    }
+  };
+  if (card.corpusImage) {
+    container.replaceChildren(cardImage(card.corpusImage, card.name, showOriginal),
+      node('span', 'fallback-note', 'Bild: CardCorpus'));
+  } else {
+    showOriginal();
+  }
+}
+
+function addImageFallback(container, provider, language, id) {
+  const note = node('span', 'fallback-note', 'Ersatzbild wird gesucht …');
   container.append(note);
   const params = new URLSearchParams({ provider, language, id });
-  request(`/api/german-image?${params}`).then(({ image }) => {
+  request(`${provider === 'cardcorpus' ? '/api/booster-image' : '/api/german-image'}?${params}`).then(({ image }) => {
     if (!image) {
-      note.textContent = 'Kein deutsches Ersatzbild gefunden.';
+      note.textContent = 'Kein Ersatzbild gefunden.';
       return;
     }
-    const description = node('span', 'fallback-note', `Deutsches Ersatzbild: ${image.label} · Motiv oder Variante kann abweichen.`);
+    const description = node('span', 'fallback-note', `Ersatzbild (${(image.language || 'de').toUpperCase()}): ${image.label} · Motiv oder Variante kann abweichen.`);
     const picture = cardImage(image.url, image.label, () => {
-      description.textContent = `Deutsches Ersatzbild gefunden (${image.label}), aber das Bild konnte nicht geladen werden.`;
+      description.textContent = `Ersatzbild gefunden (${image.label}), aber das Bild konnte nicht geladen werden.`;
     });
     container.replaceChildren(picture, description);
   }).catch((error) => { note.textContent = `Ersatzbildsuche fehlgeschlagen: ${error.message}`; });
 }
 
-function addCardCorpusFallback(container, provider, language, id) {
-  if (!['ja', 'zh-cn'].includes(language)) {
-    addGermanFallback(container, provider, language, id);
+function showStoredCardImage(container, provider, catalog) {
+  const { language, id } = catalog;
+  const fallback = () => addImageFallback(container, provider, language, id);
+  if (provider === 'cardcorpus') {
+    preferredCardImage(container, { ...catalog, corpusImage: catalog.image }, fallback);
     return;
   }
   const note = node('span', 'fallback-note', 'CardCorpus-Bild wird gesucht …');
   container.append(note);
-  const fallback = (warnings = []) => {
-    note.textContent = warnings.join(' ');
-    const picture = node('div');
-    container.append(picture);
-    addGermanFallback(picture, provider, language, id);
-  };
   const params = new URLSearchParams({ provider, language, id });
   request(`/api/cardcorpus-extra?${params}`).then(({ card, warnings }) => {
-    if (!card?.corpusImage) {
-      fallback(warnings);
-      return;
-    }
-    note.textContent = `Bild: CardCorpus${warnings.length ? ` · ${warnings.join(' ')}` : ''}`;
-    const picture = cardImage(card.corpusImage, card.name, () => {
-      note.textContent = 'CardCorpus-Bild konnte nicht geladen werden.';
-      fallback([note.textContent]);
-    });
-    container.replaceChildren(picture, note);
-  }).catch((error) => fallback([`CardCorpus: ${error.message}`]));
+    preferredCardImage(container, { ...catalog, corpusImage: card?.corpusImage }, fallback);
+    if (warnings.length) container.append(node('span', 'fallback-note', warnings.join(' ')));
+  }).catch((error) => {
+    preferredCardImage(container, catalog, fallback);
+    container.append(node('span', 'fallback-note', `CardCorpus: ${error.message}`));
+  });
 }
 
 function boosterSearch(container) {
@@ -359,7 +371,7 @@ function boosterSearch(container) {
       const result = await request(`/api/booster-set?${params}`);
       if (current !== sequence) return;
       selectedButton.setAttribute('aria-pressed', 'true');
-      const source = item.provider === 'tcgdex' ? 'TCGdex' : 'PTCG-card-data';
+      const source = catalogName(item.provider);
       status.textContent = `${result.name} · ${source} · ${result.cards.length} Katalogeinträge`;
       if (result.total !== null && result.cards.length < result.total) {
         status.textContent += ` von ${result.total} gemeldeten Karten; die Liste ist unvollständig.`;
@@ -397,16 +409,9 @@ function boosterSearch(container) {
       for (const card of result.cards) {
         const tile = node('article', 'booster-card');
         const picture = node('div');
-        const showCorpus = () => {
-          if (!card.corpusImage) {
-            queueFallback(picture, card, imageSource, current);
-            return;
-          }
-          const image = cardImage(card.corpusImage, card.name, () => queueFallback(picture, card, imageSource, current));
-          picture.replaceChildren(image, node('span', 'fallback-note', 'Bild: CardCorpus'));
-        };
-        if (card.image) picture.append(cardImage(card.image, card.name, showCorpus));
-        else if (card.corpusImage) showCorpus();
+        if (card.corpusImage || card.image) {
+          preferredCardImage(picture, card, () => queueFallback(picture, card, imageSource, current));
+        }
         else {
           picture.append(cardImage(null, card.name));
           missing.set(tile, { picture, card, item: imageSource });
@@ -441,7 +446,7 @@ function boosterSearch(container) {
       status.textContent = result.sets.length ? 'Wähle ein Set aus.' : 'Keine passenden Sets in dieser Sprache gefunden.';
       for (const warning of result.warnings) sets.append(node('p', 'search-warning', warning));
       for (const item of result.sets) {
-        const source = item.provider === 'tcgdex' ? 'TCGdex' : 'PTCG-card-data';
+        const source = catalogName(item.provider);
         const choose = button('', 'booster-set', () => showSet(item, choose));
         choose.setAttribute('aria-pressed', 'false');
         choose.append(node('strong', '', item.name),
@@ -564,7 +569,7 @@ function imageSearch(card, dex, container) {
   setField.querySelector('input').value = card?.set ?? '';
   const numberField = field('Kartennummer', 'number', 'z. B. 55/102');
   numberField.querySelector('input').value = card?.number ?? '';
-  const langField = languageField(card?.cardLanguage || card?.tcgdex?.language || card?.ptcg?.language);
+  const langField = languageField(card?.cardLanguage || card?.tcgdex?.language || card?.ptcg?.language || card?.cardcorpus?.language);
   const submit = node('button', 'secondary', 'Karten suchen');
   submit.type = 'submit';
   const results = node('div', 'image-results');
@@ -599,21 +604,8 @@ function imageSearch(card, dex, container) {
       for (const candidate of result.cards) {
         const row = node('div', 'candidate');
         const picture = node('div', 'candidate-picture');
-        const showCorpus = () => {
-          if (!candidate.corpusImage) {
-            addGermanFallback(picture, candidate.provider, candidate.language, candidate.id);
-            return;
-          }
-          const image = cardImage(candidate.corpusImage, candidate.name,
-            () => addGermanFallback(picture, candidate.provider, candidate.language, candidate.id));
-          picture.replaceChildren(image, node('span', 'fallback-note', 'Bild: CardCorpus'));
-        };
-        if (candidate.image) picture.append(cardImage(candidate.image, candidate.name, showCorpus));
-        else if (candidate.corpusImage) showCorpus();
-        else {
-          picture.append(cardImage(null, candidate.name));
-          addGermanFallback(picture, candidate.provider, candidate.language, candidate.id);
-        }
+        preferredCardImage(picture, candidate,
+          () => addImageFallback(picture, candidate.provider, candidate.language, candidate.id));
         row.append(picture);
         const info = node('div', 'candidate-info');
         info.append(node('strong', '', candidate.germanName || candidate.name));
@@ -976,12 +968,11 @@ function showDetail(dex, openSearch, fromHistory = false) {
   for (const slot of entry.slots.filter((item) => item.card)) {
     const wrapper = node('div', 'owned-card');
     const row = node('div', 'card-row');
-    const catalog = slot.card.tcgdex || slot.card.ptcg;
+    const catalog = slot.card.tcgdex || slot.card.ptcg || slot.card.cardcorpus;
+    const provider = slot.card.cardcorpus ? 'cardcorpus' : slot.card.ptcg ? 'ptcg' : 'tcgdex';
     if (catalog) {
       const picture = node('div', 'candidate-picture');
-      picture.append(cardImage(catalog.image, catalog.name,
-        () => addCardCorpusFallback(picture, slot.card.ptcg ? 'ptcg' : 'tcgdex', catalog.language, catalog.id)));
-      if (!catalog.image) addCardCorpusFallback(picture, slot.card.ptcg ? 'ptcg' : 'tcgdex', catalog.language, catalog.id);
+      showStoredCardImage(picture, provider, catalog);
       row.append(picture);
     }
     const info = node('div');
@@ -989,7 +980,7 @@ function showDetail(dex, openSearch, fromHistory = false) {
     const isExhibited = slot === entry.slots[0];
     info.append(node('small', 'form-note', isExhibited ? 'Dex-Sektion' : 'Zusatzsektion'));
     if (slot.card.holo) info.append(node('small', 'holo-badge', '✦ Glänzend'));
-    if (catalog) info.append(node('small', '', `${slot.card.ptcg ? 'PTCG-card-data' : 'TCGdex'}: ${catalog.name} (${catalog.language.toUpperCase()})`));
+    if (catalog) info.append(node('small', '', `${catalogName(provider)}: ${catalog.name} (${catalog.language.toUpperCase()})`));
     if (slot.card.cardLanguage) info.append(node('small', 'form-note',
       `Kartensprache: ${slot.card.cardLanguage.toUpperCase()}${catalog && catalog.language !== slot.card.cardLanguage ? ' · Vergleichskarte' : ''}`));
     const actions = node('div', 'card-actions');
