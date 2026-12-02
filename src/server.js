@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { addCard, BINDER_CAPACITY, clearBinder, linkCard, positions, removeCard, renameBinder, setHolo } from './binder.js';
+import { addCard, BINDER_CAPACITY, clearBinder, exhibitCard, linkCard, positions, removeCard, renameBinder, setHolo } from './binder.js';
 import { createStore } from './storage.js';
 import { getCard } from './tcgdex.js';
 import { getChineseCard } from './ptcg.js';
@@ -263,7 +263,7 @@ const server = createServer(async (req, res) => {
         }
         try {
           const card = await mutate((data) => {
-            const added = addCard(data, input.dex, input.set === undefined ? found.set : input.set, input.number);
+            const added = addCard(data, input.dex, input.set === undefined ? found.set : input.set, input.number, input.cardLanguage, input.position);
             if (input.holo === true) setHolo(data, added.id, true);
             return linkCard(data, added.id, found, input.cardLanguage);
           });
@@ -275,7 +275,7 @@ const server = createServer(async (req, res) => {
         return;
       }
       try {
-        const card = await mutate((data) => addCard(data, input.dex, input.set, input.number, input.cardLanguage));
+        const card = await mutate((data) => addCard(data, input.dex, input.set, input.number, input.cardLanguage, input.position));
         respond(res, 201, { card });
       } catch (error) {
         if (error.code) throw error;
@@ -354,7 +354,11 @@ const server = createServer(async (req, res) => {
       }
       const input = await body(req);
       try {
-        const card = await mutate((data) => setHolo(data, cardMatch[1], input?.holo));
+        if (input?.exhibit !== undefined && (input.exhibit !== true || input.holo !== undefined)) {
+          throw new Error('Ungültige Änderung der Dex-Karte.');
+        }
+        const card = await mutate((data) => input?.exhibit === true
+          ? exhibitCard(data, cardMatch[1]) : setHolo(data, cardMatch[1], input?.holo));
         respond(res, 200, { card });
       } catch (error) {
         if (error.code) throw error;

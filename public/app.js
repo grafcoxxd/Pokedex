@@ -511,9 +511,46 @@ function confirmCard(found, target, targetDex, linking, warnings) {
   $('#confirm-accept').textContent = linking ? 'Verknüpfen' : 'Karte hinzufügen';
   $('#confirm-holo-label').hidden = linking;
   $('#confirm-holo').checked = false;
+  const location = $('#confirm-location');
+  location.replaceChildren();
+  const accept = $('#confirm-accept');
+  accept.disabled = false;
+  let slotSelect;
+  if (!linking) {
+    const dexSlot = target.entry.slots[0];
+    if (!target.entry.slots.some((slot) => slot.card)) {
+      location.append(node('p', 'form-note', `Dex-Sektion · ${formatSlot(dexSlot)} (festes Fach für die erste Karte)`));
+    } else {
+      const label = node('label', 'field', 'Freies Zusatzfach');
+      slotSelect = node('select');
+      slotSelect.setAttribute('aria-label', 'Freies Zusatzfach');
+      const placeholder = node('option', '', 'Bitte ein freies Fach auswählen');
+      placeholder.value = '';
+      slotSelect.append(placeholder);
+      const occupied = new Set(target.binder.entries.flatMap((entry) =>
+        entry.slots.filter((slot) => slot.card).map((slot) => (slot.page - 1) * 9 + slot.slot)));
+      for (let position = target.binder.entries.length + 1; position <= capacity; position++) {
+        if (occupied.has(position)) continue;
+        const option = node('option', '', formatSlot({
+          page: Math.floor((position - 1) / 9) + 1, slot: (position - 1) % 9 + 1,
+        }));
+        option.value = String(position);
+        slotSelect.append(option);
+      }
+      accept.disabled = true;
+      slotSelect.addEventListener('change', () => { accept.disabled = !slotSelect.value; });
+      label.append(slotSelect);
+      location.append(label, node('p', 'form-note', slotSelect.options.length === 1
+        ? 'Keine freien Zusatzfächer in diesem Binder verfügbar.'
+        : 'Die Dex-Sektion ist reserviert. Bestehende Karten bleiben an ihrem Platz.'));
+    }
+  }
   dialog.returnValue = '';
   return new Promise((resolve) => {
-    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'accept' && { holo: $('#confirm-holo').checked }), { once: true });
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'accept' && {
+      holo: $('#confirm-holo').checked,
+      ...(slotSelect?.value ? { position: Number(slotSelect.value) } : {}),
+    }), { once: true });
     dialog.showModal();
   });
 }
@@ -595,6 +632,7 @@ function imageSearch(card, dex, container) {
               ? 'Der Teil nach / wurde nicht überprüft.' : '';
             const comparison = candidate.comparison ? 'Dies ist nur eine japanische Vergleichskarte, keine verifizierte koreanische Ausgabe. Die tatsächliche Kartensprache wird als Koreanisch gespeichert.' : '';
             const save = async (targetDex) => {
+              await refresh();
               const target = home(targetDex);
               if (!target) throw new Error(`Pokémon #${targetDex} ist in den vorhandenen Bindern nicht enthalten.`);
               const mismatch = !general && found.dexIds.length
@@ -618,7 +656,7 @@ function imageSearch(card, dex, container) {
               } else {
                 ({ card: added } = await request('/api/cards', {
                   method: 'POST', headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ dex: targetDex, number: values.number, cardLanguage: values.language, holo: confirmed.holo,
+                  body: JSON.stringify({ dex: targetDex, number: values.number, cardLanguage: values.language, holo: confirmed.holo, position: confirmed.position,
                     ...(candidate.comparison ? { set: values.set } : {}),
                     catalog: { id: found.id, language: found.language, provider: candidate.provider } }),
                 }));
@@ -924,6 +962,7 @@ function showDetail(dex, openSearch, fromHistory = false) {
   dexNumber.setAttribute('aria-label', `National-Dex Nummer ${dex}`);
   heading.append(title, dexNumber);
   content.append(heading, node('p', 'detail-location', `⌖  ${binder.name.toUpperCase()} · ${formatSlot(entry.slots[0])}`));
+  if (!entry.slots[0].card) content.append(node('p', 'form-note', 'Dex-Fach ist leer.'));
   const references = binders.flatMap((b) => b.entries.filter((e) => e.dex === dex && e.kind === 'placeholder')
     .map((e) => `${b.name.toUpperCase()}: ${formatSlot(e.slots[0])}`));
   if (references.length) content.append(node('p', 'reference', `Platzhalter: ${references.join(' · ')}`));
@@ -947,11 +986,31 @@ function showDetail(dex, openSearch, fromHistory = false) {
     }
     const info = node('div');
     info.append(node('strong', '', `${slot.card.set} · ${slot.card.number}`), node('small', '', formatSlot(slot)));
+    const isExhibited = slot === entry.slots[0];
+    info.append(node('small', 'form-note', isExhibited ? 'Dex-Sektion' : 'Zusatzsektion'));
     if (slot.card.holo) info.append(node('small', 'holo-badge', '✦ Glänzend'));
     if (catalog) info.append(node('small', '', `${slot.card.ptcg ? 'PTCG-card-data' : 'TCGdex'}: ${catalog.name} (${catalog.language.toUpperCase()})`));
     if (slot.card.cardLanguage) info.append(node('small', 'form-note',
       `Kartensprache: ${slot.card.cardLanguage.toUpperCase()}${catalog && catalog.language !== slot.card.cardLanguage ? ' · Vergleichskarte' : ''}`));
     const actions = node('div', 'card-actions');
+    if (!isExhibited) {
+      actions.append(button('In Dex-Sektion ausstellen', 'image-link', async () => {
+        const displayed = entry.slots[0].card;
+        const detail = displayed
+          ? `Die bisherige Dex-Karte (${displayed.set} · ${displayed.number}) kommt dafür auf ${formatSlot(slot)}.`
+          : `Das bisherige Zusatzfach (${formatSlot(slot)}) wird frei.`;
+        if (!confirm(`Diese Karte in der Dex-Sektion ausstellen? ${detail}`)) return;
+        try {
+          if (!await protectedRequest(`/api/cards/${encodeURIComponent(slot.card.id)}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ exhibit: true }),
+          })) return;
+          await refresh();
+          if (currentDetail === dex) showDetail(dex);
+          notify('Dex-Karte geändert. Bitte die angezeigten Karten physisch umstecken.');
+        } catch (error) { notify(error.message, true); }
+      }));
+    }
     const searchContainer = node('div', 'image-search');
     const find = button(catalog ? 'Katalog ändern' : 'Bild suchen', 'image-link', () => {
       if (searchContainer.childElementCount) {
@@ -966,7 +1025,7 @@ function showDetail(dex, openSearch, fromHistory = false) {
         if (!await protectedRequest(`/api/cards/${encodeURIComponent(slot.card.id)}`, { method: 'DELETE' })) return;
         await refresh();
         if (currentDetail === dex) showDetail(dex);
-        notify('Karte entfernt. Die Binderplätze wurden neu berechnet.');
+        notify('Karte entfernt. Das Fach ist wieder frei; andere Karten bleiben an ihrem Platz.');
       } catch (error) { notify(error.message, true); }
     }));
     row.append(info, actions);

@@ -9,7 +9,7 @@ const usage = `Befehle:
   node src/cli.js init
   node src/cli.js search <Name oder National-Dex-Nummer>
   node src/cli.js binder <Bindername>
-  node src/cli.js add-card <National-Dex-Nummer> <Set> <Kartennummer>
+  node src/cli.js add-card <National-Dex-Nummer> <Set> <Kartennummer> [Seite Fach]
   node src/cli.js remove-card <Karten-ID>
 
 Die Datenbank liegt standardmäßig in collection.json. BINDER_DB setzt einen anderen Pfad.`;
@@ -65,9 +65,18 @@ async function main() {
       for (const slot of entry.slots.slice(1)) console.log(`  ${location(slot)}: weitere Karte`);
     }
   } else if (command === 'add-card') {
-    requireArgs(3);
+    if (![3, 5].includes(args.length)) throw new Error(`Falsche Anzahl an Argumenten.\n${usage}`);
     if (!/^\d+$/.test(args[0])) throw new Error('Die National-Dex-Nummer muss eine positive ganze Zahl sein.');
-    const card = await store.mutate((data) => addCard(data, Number(args[0]), args[1], args[2]));
+    let position;
+    if (args.length === 5) {
+      const page = Number(args[3]);
+      const slot = Number(args[4]);
+      if (!Number.isInteger(page) || page < 1 || page > 40 || !Number.isInteger(slot) || slot < 1 || slot > 9) {
+        throw new Error('Seite muss zwischen 1 und 40, Fach zwischen 1 und 9 liegen.');
+      }
+      position = (page - 1) * 9 + slot;
+    }
+    const card = await store.mutate((data) => addCard(data, Number(args[0]), args[1], args[2], undefined, position));
     console.log(`Karte hinzugefügt: ${card.id}`);
   } else {
     requireArgs(1);

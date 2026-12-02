@@ -42,16 +42,20 @@ function fileStore(path) {
 async function postgresStore(url, pg) {
   const pool = new pg.Pool({ connectionString: url, max: 3 });
   await pool.query('CREATE TABLE IF NOT EXISTS collection (id integer PRIMARY KEY, data jsonb NOT NULL)');
+  async function readData() {
+    const { rows } = await pool.query('SELECT data FROM collection WHERE id = 1');
+    if (!rows.length) throw Object.assign(new Error('Keine Sammlung gespeichert.'), { code: 'ENOENT' });
+    return rows[0].data;
+  }
   return {
     async load() {
-      const { rows } = await pool.query('SELECT data FROM collection WHERE id = 1');
-      if (!rows.length) throw Object.assign(new Error('Keine Sammlung gespeichert.'), { code: 'ENOENT' });
-      return validate(rows[0].data);
+      return validate(await readData());
     },
     async mutate(action) {
       for (let attempt = 0; attempt < 50; attempt++) {
-        const data = await this.load();
-        const previous = JSON.stringify(data);
+        const stored = await readData();
+        const previous = JSON.stringify(stored);
+        const data = validate(stored);
         const result = action(data);
         validate(data);
         const updated = await pool.query(

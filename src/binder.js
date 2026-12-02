@@ -12,7 +12,13 @@ const BINDER_NAMES = new Map([
 export const BINDER_CAPACITY = 40 * 9;
 
 export function validate(data) {
-  if (!data || data.version !== 1 || !Array.isArray(data.binders) || !Array.isArray(data.cards)) {
+  if (data?.version === 1 && Array.isArray(data.cards)) {
+    if (data.cards.length) {
+      throw new Error('Die alte Sammlung enthält Karten ohne feste Fächer. Bitte die Binder vor der Umstellung mit der bisherigen App leeren.');
+    }
+    data = { ...data, version: 2 };
+  }
+  if (!data || data.version !== 2 || !Array.isArray(data.binders) || !Array.isArray(data.cards)) {
     throw new Error('Ungültiges Datenbankformat.');
   }
   const binders = new Set();
@@ -26,7 +32,7 @@ export function validate(data) {
     }
     binders.add(binder.id);
     const seen = new Set();
-    for (const entry of binder.entries) {
+    for (const [index, entry] of binder.entries.entries()) {
       if (!Number.isInteger(entry.dex) || entry.dex < 1 || typeof entry.name !== 'string' ||
           !entry.name.trim() || !['home', 'placeholder'].includes(entry.kind) || seen.has(entry.dex)) {
         throw new Error(`Ungültiger oder doppelter Eintrag in ${binder.name}.`);
@@ -34,7 +40,7 @@ export function validate(data) {
       seen.add(entry.dex);
       if (entry.kind === 'home') {
         if (homes.has(entry.dex)) throw new Error(`Mehrere Heimat-Binder für #${entry.dex}.`);
-        homes.set(entry.dex, { binder, entry });
+        homes.set(entry.dex, { binder, entry, position: index + 1 });
       } else {
         references.push({ binder, entry });
       }
@@ -47,12 +53,21 @@ export function validate(data) {
     }
   }
   const ids = new Set();
+  const occupied = new Set();
   for (const card of data.cards) {
     if (!card || typeof card.id !== 'string' || !card.id.trim() || ids.has(card.id) ||
         !homes.has(card.dex) || typeof card.set !== 'string' || !card.set.trim() ||
         typeof card.number !== 'string' || !card.number.trim()) {
       throw new Error('Ungültige oder doppelte Karte.');
     }
+    const home = homes.get(card.dex);
+    const key = `${home.binder.id}:${card.position}`;
+    if (!Number.isInteger(card.position) || card.position < 1 || card.position > BINDER_CAPACITY ||
+        (card.position <= home.binder.entries.length && card.position !== home.position) ||
+        occupied.has(key)) {
+      throw new Error('Ungültiges, reserviertes oder bereits belegtes Kartenfach.');
+    }
+    occupied.add(key);
     if (card.tcgdex !== undefined && (!card.tcgdex || typeof card.tcgdex.id !== 'string' ||
         !/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/.test(card.tcgdex.id) || !['de', 'en', 'ja', 'ko', 'zh-tw', 'zh-cn'].includes(card.tcgdex.language) ||
         typeof card.tcgdex.name !== 'string' ||
@@ -80,7 +95,7 @@ export async function loadDatabase(path) {
 }
 
 export async function saveDatabase(path, data, { create = false } = {}) {
-  validate(data);
+  data = validate(data);
   const content = `${JSON.stringify(data, null, 2)}\n`;
   if (create) {
     await writeFile(path, content, { encoding: 'utf8', flag: 'wx' });
@@ -102,7 +117,7 @@ export async function saveDatabase(path, data, { create = false } = {}) {
 }
 
 export function positions(data) {
-  validate(data);
+  data = validate(data);
   const cardGroups = new Map();
   for (const card of data.cards) {
     const cards = cardGroups.get(card.dex) ?? [];
@@ -110,23 +125,20 @@ export function positions(data) {
     cardGroups.set(card.dex, cards);
   }
   return data.binders.map((binder) => {
-    let position = 0;
     return {
       id: binder.id,
       name: binder.name,
-      entries: binder.entries.map((entry) => {
+      entries: binder.entries.map((entry, index) => {
         const cards = entry.kind === 'home' ? (cardGroups.get(entry.dex) ?? []) : [];
-        const start = position;
-        const count = Math.max(1, cards.length);
-        position += count;
-        const slots = Array.from({ length: count }, (_, index) => {
-          const offset = start + index;
-          return {
-            page: Math.floor(offset / 9) + 1,
-            slot: offset % 9 + 1,
-            card: cards[index] ?? null,
-          };
+        const dexPosition = index + 1;
+        const slot = (position, card) => ({
+          page: Math.floor((position - 1) / 9) + 1,
+          slot: (position - 1) % 9 + 1,
+          card,
         });
+        const slots = [slot(dexPosition, cards.find((card) => card.position === dexPosition) ?? null),
+          ...cards.filter((card) => card.position !== dexPosition)
+            .sort((a, b) => a.position - b.position).map((card) => slot(card.position, card))];
         return { ...entry, slots };
       }),
     };
@@ -158,7 +170,7 @@ export function search(data, query) {
   return matches;
 }
 
-export function addCard(data, dex, set, number, cardLanguage) {
+export function addCard(data, dex, set, number, cardLanguage, position) {
   validate(data);
   const home = data.binders.find((binder) =>
     binder.entries.some((entry) => entry.kind === 'home' && entry.dex === dex));
@@ -171,15 +183,39 @@ export function addCard(data, dex, set, number, cardLanguage) {
   if (cardLanguage !== undefined && !['de', 'en', 'ja', 'ko', 'zh-tw', 'zh-cn'].includes(cardLanguage)) {
     throw new Error('Ungültige Kartensprache.');
   }
-  const occupied = positions(data).find((binder) => binder.id === home.id)
-    .entries.reduce((sum, entry) => sum + entry.slots.length, 0);
-  const addsSlot = data.cards.some((card) => card.dex === dex);
-  if (addsSlot && occupied >= BINDER_CAPACITY) {
-    throw new Error(`${home.name} hat keine freien Fächer mehr (40 Seiten, 360 Fächer).`);
+  const dexPosition = home.entries.findIndex((entry) => entry.kind === 'home' && entry.dex === dex) + 1;
+  const first = !data.cards.some((card) => card.dex === dex);
+  if (first) {
+    if (position !== undefined && position !== dexPosition) {
+      throw new Error('Die erste Karte gehört in das feste Fach der Dex-Sektion.');
+    }
+    position = dexPosition;
+  } else {
+    if (!Number.isInteger(position) || position <= home.entries.length || position > BINDER_CAPACITY) {
+      throw new Error('Bitte ein Fach außerhalb der Dex-Sektion wählen (Seite 1–40, Fach 1–9).');
+    }
+    const dexes = new Set(home.entries.filter((entry) => entry.kind === 'home').map((entry) => entry.dex));
+    if (data.cards.some((card) => dexes.has(card.dex) && card.position === position)) {
+      throw new Error('Dieses Fach ist bereits belegt. Bitte die Standorte aktualisieren und ein anderes Fach wählen.');
+    }
   }
-  const card = { id: randomUUID(), dex, set: set.trim(), number: number.trim() };
+  const card = { id: randomUUID(), dex, set: set.trim(), number: number.trim(), position };
   if (cardLanguage !== undefined) card.cardLanguage = cardLanguage;
   data.cards.push(card);
+  return card;
+}
+
+export function exhibitCard(data, id) {
+  validate(data);
+  const card = data.cards.find((item) => item.id === id);
+  if (!card) throw new Error(`Karte ${id} nicht gefunden.`);
+  const binder = data.binders.find((item) =>
+    item.entries.some((entry) => entry.kind === 'home' && entry.dex === card.dex));
+  const position = binder.entries.findIndex((entry) => entry.kind === 'home' && entry.dex === card.dex) + 1;
+  if (card.position === position) throw new Error('Diese Karte liegt bereits in der Dex-Sektion.');
+  const previous = data.cards.find((item) => item.dex === card.dex && item.position === position);
+  if (previous) previous.position = card.position;
+  card.position = position;
   return card;
 }
 

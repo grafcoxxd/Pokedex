@@ -29,7 +29,9 @@ Die Felder für Dex-Nummer, Angaben und Entwicklungen übernehmen die Typfarben 
 
 Wähle **+ Karte hinzufügen** oberhalb der Binder, um eine Karte ohne vorherige Pokémon-Suche hinzuzufügen. Gib Setname oder Setkürzel und die aufgedruckte Kartennummer ein, beispielsweise `001/189`, und wähle die Sprache. Wähle den passenden Katalogtreffer; die App ermittelt das Pokémon anhand der National-Dex-Nummer des Katalogs und zeigt es vor dem Speichern zur Bestätigung an. Bei deutschen TCGdex-Pokémonkarten ohne Dex-Nummer wird ersatzweise der Name verglichen, sofern die Quelle die Kategorie Pokémon angibt. Für PTCG-card-data ohne Dex-Nummer wird bei einem einfachen englischen Pokémonnamen zusätzlich [PokéAPI](https://pokeapi.co/) abgefragt und der Name exakt verglichen. Ist die Zuordnung unklar oder sind mehrere Pokémon angegeben, wähle das Pokémon selbst. Pokémon außerhalb der vorhandenen Binder können nicht hinzugefügt werden. Von TCGdex als Trainer- oder Energiekarte gekennzeichnete Karten werden nicht zugeordnet; wenn eine Quelle keine Kategorie angibt, muss die Zuordnung sorgfältig geprüft werden.
 
-Nach dem Bestätigen belegt die erste Karte das reservierte Fach des Pokémon, weitere Karten folgen unmittelbar dahinter; spätere Einträge rücken weiter. Die Suche bleibt geöffnet: Set und Sprache bleiben stehen, die Kartennummer wird für die nächste Karte geleert. Alternativ öffne ein Pokémon und wähle dort **Karte hinzufügen**; auch hier bleibt die Suche nach dem Hinzufügen geöffnet. Bereits erfasste Karten ohne Bildverknüpfung können weiterhin über **Bild suchen** verknüpft werden.
+Nach dem Bestätigen belegt die erste registrierte Karte das feste Fach des Pokémon in der **Dex-Sektion**. Für weitere Karten wählst du im Bestätigungsdialog ein freies Zusatzfach im selben Heimat-Binder; die gesamte Dex-Sektion einschließlich der Platzhalter ist davon ausgenommen. Es werden keine anderen Karten verschoben. Die Suche bleibt geöffnet: Set und Sprache bleiben stehen, die Kartennummer wird für die nächste Karte geleert. Alternativ öffne ein Pokémon und wähle dort **Karte hinzufügen**; auch hier bleibt die Suche nach dem Hinzufügen geöffnet. Bereits erfasste Karten ohne Bildverknüpfung können weiterhin über **Bild suchen** verknüpft werden.
+
+In den Pokémon-Details sind Karten als **Dex-Sektion** oder **Zusatzsektion** gekennzeichnet. Bei einer Zusatzkarte kannst du **In Dex-Sektion ausstellen** wählen: Nach Bestätigung und Passworteingabe tauscht sie den Platz mit der bisherigen Dex-Karte desselben Pokémon. Ist das Dex-Fach leer, wird nur die ausgewählte Karte umgesetzt und ihr Zusatzfach frei. Beim Entfernen einer Dex-Karte bleibt deren Fach leer; Zusatzkarten rücken nicht automatisch nach. Solange noch Zusatzkarten dieses Pokémon registriert sind, werden neu hinzugefügte Karten ebenfalls einem gewählten Zusatzfach zugeordnet.
 
 Die Suche bei [TCGdex](https://tcgdex.dev/) unterstützt Deutsch, Englisch, Japanisch, Koreanisch und traditionelles sowie vereinfachtes Chinesisch. Bei Setnamen werden Satzzeichen und Leerzeichen gleich behandelt. Vor und nach dem Schrägstrich werden bei Zahlen führende Nullen ignoriert. Die Suche vergleicht den Teil vor `/`; falls die Quelle die vollständige Nummer einschließlich `/` enthält, wird auch der zweite Teil verglichen. Andernfalls wird dieser ausdrücklich als nicht überprüft markiert. Setgrößen werden nicht als Filter verwendet. Auch Sondernummern wie `TG12` können gesucht werden. Passende Sets werden je Katalog in Gruppen von 15 durchsucht; mit **Weitere Sets** sind zusätzliche Ergebnisse erreichbar.
 
@@ -76,7 +78,7 @@ Ohne weitere Einstellung liegt die Sammlung in `collection.json`. Ist die Umgebu
 
 Setze `EDIT_PASSWORD` als Umgebungsvariable, lokal beispielsweise vor `npm start` in PowerShell mit `$env:EDIT_PASSWORD = "dein-sicheres-passwort"`, auf Render unter **Environment**. Verwende ein langes, zufälliges Passwort und veröffentliche es nicht. Ohne diese Variable sind Änderungen und das Entfernen bestehender Karten gesperrt. Beim Verknüpfen bzw. Ändern eines Katalogeintrags und beim Entfernen wird das Passwort jeweils abgefragt; es wird nicht dauerhaft im Browser gespeichert. Auch die API für nachträgliche Glanzänderungen ist geschützt. Nach zehn falschen Eingaben sind Änderungen für 15 Minuten serverweit gesperrt; ein Serverneustart setzt diese Sperre zurück.
 
-Das Hinzufügen und das Ansehen bleiben ausdrücklich ohne Passwort möglich: Jeder mit Zugang kann Karten hinzufügen und dadurch Binderplätze verschieben oder die Sammlung füllen. Für öffentliche Nutzung nur HTTPS verwenden, damit das Passwort nicht unverschlüsselt übertragen wird. Die Kommandozeile verwendet weiterhin die lokale Datei und nicht diesen Web-Passwortschutz.
+Das Hinzufügen und das Ansehen bleiben ausdrücklich ohne Passwort möglich: Jeder mit Zugang kann Karten hinzufügen und dadurch freie Zusatzfächer belegen oder die Sammlung füllen. Das Tauschen der Dex-Karte ist dagegen passwortgeschützt. Für öffentliche Nutzung nur HTTPS verwenden, damit das Passwort nicht unverschlüsselt übertragen wird. Die Kommandozeile verwendet weiterhin die lokale Datei und nicht diesen Web-Passwortschutz.
 
 ### Alternative: Kommandozeile
 
@@ -92,30 +94,33 @@ Falls die Sammlung noch nicht existiert, legt `node src/cli.js init` sie an, ohn
 
 ```powershell
 node src/cli.js add-card 133 "Basis Set" "55/102"
+node src/cli.js add-card 133 "Weiteres Set" "1/100" 40 9
 node src/cli.js search Evoli
 node src/cli.js remove-card <Karten-ID>
 ```
 
-Die Karten-ID wird beim Hinzufügen und bei der Suche ausgegeben. Jede Eingabe erzeugt ein eigenes Exemplar, auch wenn Set und Kartennummer identisch sind. In der Kommandozeile muss die National-Dex-Nummer **manuell** angegeben werden. Die Kartennummer allein identifiziert eine Karte nicht zuverlässig über verschiedene Sets hinweg; Set und Kartennummer werden deshalb getrennt gespeichert.
+Die Karten-ID wird beim Hinzufügen und bei der Suche ausgegeben. Jede Eingabe erzeugt ein eigenes Exemplar, auch wenn Set und Kartennummer identisch sind. Für Zusatzkarten müssen Seite und Fach angegeben werden (im Beispiel Seite 40, Fach 9). Reservierte und belegte Fächer werden abgelehnt. In der Kommandozeile muss die National-Dex-Nummer **manuell** angegeben werden. Die Kartennummer allein identifiziert eine Karte nicht zuverlässig über verschiedene Sets hinweg; Set und Kartennummer werden deshalb getrennt gespeichert.
 
 ## Sortierung und Standorte
 
 - Die Startdaten enthalten die vom Nutzer vorgegebene Reihenfolge aller vier Binder, einschließlich später eingeführter Familienmitglieder und Platzhalter. Sie ist maßgeblich; die Anwendung leitet Evolutionsfamilien und die Reihenfolge noch nicht automatisch aus einer externen Quelle ab.
-- Ein Pokémon ohne Karte reserviert ein Fach. Bei einer oder mehreren Karten belegt jedes Exemplar ein Fach; die erste Karte ist der Anhaltspunkt für seinen Standort. Exemplare stehen in der Reihenfolge ihrer Erfassung.
+- Jeder Eintrag reserviert genau ein festes Fach in der Dex-Sektion, in der bestehenden Familien-Reihenfolge. Dort wird höchstens eine Karte seines Pokémon ausgestellt. Zusatzkarten liegen ausschließlich in frei gewählten Fächern hinter dieser Sektion, im selben Heimat-Binder; sie werden in der Anzeige nach ihrem physischen Standort sortiert.
 - Ein Platzhalter belegt genau ein Fach, unabhängig von der Anzahl der Karten im Heimat-Binder. Er ist selbst keine Karte.
 - Jede nutzbare Seite zählt einzeln und hat neun Fächer. Steckplätze 1–9 laufen zeilenweise von links oben nach rechts unten. Einträge beginnen auf Seite 1, Steckplatz 1.
 - Vorläufig hat jeder Binder 40 Seiten bzw. 360 Fächer. Die Grenze berücksichtigt reservierte Fächer und Platzhalter. Bei vollem Binder wird das Hinzufügen einer Karte abgelehnt, wenn dafür ein weiteres Fach erforderlich wäre. Die erste Karte eines bisher leeren Pokémon passt weiterhin in dessen bereits reserviertes Fach.
-- Hinzufügen oder Entfernen einer Karte verschiebt alle folgenden Einträge im selben Binder. Querverweise zeigen stets den aktuell berechneten Standort. Andere Binder ändern sich dadurch nicht.
+- Hinzufügen oder Entfernen einer Karte verschiebt keine anderen Karten. Querverweise zeigen weiterhin auf das feste Dex-Fach im Heimat-Binder, auch wenn dieses leer ist.
 
-Beispiel mit leerer Sammlung: Galagladi steht in Hoenn auf Seite 4, Steckplatz 6; sein Platzhalter steht in Sinnoh auf Seite 10, Steckplatz 8. Tatsächliche Standorte können bei bereits gefüllten Bindern abweichen.
+Beispiel: Galagladis festes Dex-Fach liegt in Hoenn auf Seite 4, Steckplatz 6; sein Platzhalter liegt in Sinnoh auf Seite 10, Steckplatz 8. Diese Standorte ändern sich nicht durch Zusatzkarten.
 
 ## Datenmodell
 
 `data/seed.json` enthält die unveränderliche Vorlage, `collection.json` den nutzbaren Datenstand:
 
 - `binders`: Binder-ID und Regionsname, mit einer geordneten Liste von Einträgen. Jeder Eintrag enthält National-Dex-Nummer `dex`, deutschen Namen und den Typ `home` oder `placeholder`. Pro Pokémon gibt es genau einen `home`-Eintrag; Platzhalter verweisen über dieselbe Dex-Nummer darauf.
-- `cards`: einzelne Kartenexemplare mit eindeutiger ID, Dex-Nummer, Set und Kartennummer sowie optionaler tatsächlicher Kartensprache `cardLanguage`. Die Sprache einer Katalogverknüpfung bezeichnet dagegen die Quelle und kann bei Vergleichskarten abweichen. Die Reihenfolge bestimmt die Sortierung der Exemplare innerhalb eines Pokémon.
-- Seiten und Steckplätze werden aus Eintragsreihenfolge und Kartenanzahl berechnet und nicht redundant gespeichert.
+- `cards`: einzelne Kartenexemplare mit eindeutiger ID, Dex-Nummer, Set und Kartennummer sowie optionaler tatsächlicher Kartensprache `cardLanguage`. Die Sprache einer Katalogverknüpfung bezeichnet dagegen die Quelle und kann bei Vergleichskarten abweichen.
+- Datenformat Version 2 speichert pro Karte `position` als absolute Fachnummer (1–360) im Heimat-Binder. Seite und Steckplatz werden daraus berechnet. Die festen Dex-Fächer ergeben sich aus der Eintragsreihenfolge. Belegte Fächer dürfen sich nicht überschneiden; fremde Dex-Fächer und Platzhalter können nicht belegt werden.
+
+Die Umstellung setzt eine leere Sammlung im bisherigen Format voraus. Leere Version-1-Sammlungen und die Startvorlage werden automatisch als Version 2 gelesen und beim nächsten Schreiben im neuen Format gespeichert. Nichtleere alte Sammlungen werden mit einem ausdrücklichen Hinweis abgelehnt, statt Karten zu löschen oder ihnen ungefragt neue Standorte zuzuweisen. Vor einem Update gegebenenfalls mit der bisherigen App leeren und vorher sichern. Alle Serverinstanzen müssen gemeinsam aktualisiert werden.
 
 Die Vorlage deckt die gelieferten vier Binder ab, nicht alle Pokémon oder Binder späterer Generationen. PostgreSQL-Änderungen werden bei Konflikten erneut auf den aktuellen Stand angewendet. Dafür müssen alle Serverinstanzen auf dem aktuellen Stand sein; ältere Versionen berücksichtigen diese Synchronisierung nicht. Zugriffe der Webserver und der Kommandozeile auf dieselbe lokale JSON-Datei werden über eine Dateisperre synchronisiert; externe Programme müssen diese Sperre ebenfalls beachten. Die Kommandozeile verwendet weiterhin nur die lokale Datei. Ansichten in anderen geöffneten Browsern aktualisieren sich nicht automatisch. Für öffentliche Nutzung gelten die oben beschriebenen Einschränkungen des Zugriffsschutzes.
 

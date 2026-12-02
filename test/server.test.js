@@ -49,12 +49,13 @@ test('Webserver liefert und speichert gleichzeitige Änderungen zuverlässig', a
     assert.equal(invalidBoosterSearch.status, 400);
     const invalidBoosterSet = await fetch(`${url}/api/booster-set?provider=ptcg&language=de&id=CBB4C`);
     assert.equal(invalidBoosterSet.status, 400);
-    const post = (number) => fetch(`${url}/api/cards`, {
+    const post = (number, position) => fetch(`${url}/api/cards`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dex: 133, set: 'Testset', number, cardLanguage: 'ko' }),
+      body: JSON.stringify({ dex: 133, set: 'Testset', number, cardLanguage: 'ko', position }),
     });
-    const responses = await Promise.all([post('1'), post('2'), post('3')]);
-    assert.deepEqual(responses.map((response) => response.status), [201, 201, 201]);
+    assert.equal((await post('1')).status, 201);
+    const responses = await Promise.all([post('2', 189), post('3', 190)]);
+    assert.deepEqual(responses.map((response) => response.status), [201, 201]);
     const cards = (await loadDatabase(path)).cards;
     assert.equal(cards.length, 3);
     assert.equal(cards[0].cardLanguage, 'ko');
@@ -86,6 +87,21 @@ test('Webserver liefert und speichert gleichzeitige Änderungen zuverlässig', a
     });
     assert.equal(edit.status, 200);
     assert.equal((await loadDatabase(path)).cards[0].holo, true);
+    assert.equal((await post('reserviert', 1)).status, 400);
+    assert.equal((await post('fehlt')).status, 400);
+    const exhibitUrl = `${url}/api/cards/${cards[1].id}`;
+    assert.equal((await fetch(exhibitUrl, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ exhibit: true }),
+    })).status, 401);
+    const swapped = await fetch(exhibitUrl, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', 'X-Edit-Password': password },
+      body: JSON.stringify({ exhibit: true }),
+    });
+    assert.equal(swapped.status, 200);
+    const afterSwap = await loadDatabase(path);
+    assert.equal(afterSwap.cards[0].position, cards[1].position);
+    assert.equal(afterSwap.cards[1].position, cards[0].position);
     assert.equal((await fetch(cardUrl, {
       method: 'DELETE', headers: { Origin: 'https://example.com', 'X-Edit-Password': password },
     })).status, 403);
@@ -199,17 +215,18 @@ test('Zwei Server und CLI synchronisieren Dateizugriffe und lehnen Trainerkarten
       body: JSON.stringify({ dex: 35, number: '70', catalog: { id: 'base1-70', language: 'de', provider: 'tcgdex' } }),
     });
     assert.equal(rejected.status, 400);
-    const post = (url, number) => fetch(`${url}/api/cards`, {
+    const post = (url, number, position) => fetch(`${url}/api/cards`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dex: 133, set: 'Test', number }),
+      body: JSON.stringify({ dex: 133, set: 'Test', number, position }),
     });
+    assert.equal((await post(first, 'erste')).status, 201);
     const cli = spawn(process.execPath, [cliPath, 'add-card', '25', 'CLI', '1'], {
       env, stdio: ['ignore', 'pipe', 'pipe'],
     });
     let cliErrors = '';
     cli.stderr.on('data', (chunk) => { cliErrors += chunk; });
-    const requests = Array.from({ length: 12 }, (_, index) =>
-      post(index % 2 ? first : second, String(index)));
+    const requests = Array.from({ length: 11 }, (_, index) =>
+      post(index % 2 ? first : second, String(index), 189 + index));
     const [responses, [code]] = await Promise.all([Promise.all(requests), once(cli, 'exit')]);
     assert.equal(code, 0, cliErrors);
     assert.ok(responses.every((response) => response.status === 201));
@@ -221,12 +238,15 @@ test('Zwei Server und CLI synchronisieren Dateizugriffe und lehnen Trainerkarten
       const entries = view.binders.flatMap((binder) => binder.entries);
       assert.equal(entries.find((entry) => entry.dex === 133 && entry.kind === 'home').slots.length, 12);
     }
+    const conflict = await Promise.all([post(first, 'Konflikt A', 300), post(second, 'Konflikt B', 300)]);
+    assert.deepEqual(conflict.map((response) => response.status).sort(), [201, 400]);
+    assert.equal((await loadDatabase(path)).cards.filter((card) => card.position === 300).length, 1);
     const link = await fetch(`${first}/api/cards/${data.cards[0].id}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Edit-Password': 'test' },
       body: JSON.stringify({ id: 'base1-70', language: 'de', provider: 'tcgdex' }),
     });
     assert.equal(link.status, 400);
-    assert.equal((await loadDatabase(path)).cards.length, 13);
+    assert.equal((await loadDatabase(path)).cards.length, 14);
   } finally {
     await Promise.all(children.map(async (child) => {
       if (child.exitCode !== null) return;
